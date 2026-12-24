@@ -102,6 +102,8 @@ pub struct Credential {
     pub public_key_credential_descriptor: PublicKeyCredentialDescriptor,
     pub public_key: PublicKey,
     pub cred_protect: CredentialProtectionPolicy,
+    /// largeBlobKey of the credential. Empty when it has none.
+    pub large_blob_key: Vec<u8>,
 }
 impl Credential {
     pub(crate) fn new(d: &CredentialManagementData) -> Credential {
@@ -110,6 +112,7 @@ impl Credential {
             public_key_credential_descriptor: d.public_key_credential_descriptor.clone(),
             public_key: d.public_key.clone(),
             cred_protect: d.cred_protect.into(),
+            large_blob_key: d.large_blob_key.clone(),
         }
     }
 }
