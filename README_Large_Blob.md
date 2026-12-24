@@ -29,7 +29,12 @@ fn is_supported(device: &FidoKeyHid) -> Result<bool> {
 
 ```rust
 let large_brob_data = device.get_large_blob()?;
+if !large_brob_data.is_hash_valid() {
+    // The stored data is corrupt. Treat it as an empty array.
+}
 ```
+
+The whole array is read, in fragments of up to `maxMsgSize` - 64 bytes.
 
 > [Example](https://github.com/gebogebogebo/ctap-hid-fido2/blob/c0b8279335b3387d6307731602e59655b7cc5517/examples/ctapcli/blobs.rs#L22)
 >
@@ -44,6 +49,8 @@ let large_brob_data = device.get_large_blob()?;
 ```rust
 device.write_large_blob(Some(&pin), write_datas)?;
 ```
+
+The data replaces the whole array, and is written in fragments of up to `maxMsgSize` - 64 bytes. It fails before writing anything if the data does not fit in `maxSerializedLargeBlobArray`.
 
 > [Example](https://github.com/gebogebogebo/ctap-hid-fido2/blob/c0b8279335b3387d6307731602e59655b7cc5517/examples/ctapcli/blobs.rs#L40)
 
