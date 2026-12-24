@@ -36,11 +36,11 @@ thread_local! {
 }
 
 // SAFETY: every call goes to `System`, and nothing here panics or allocates.
-// `dealloc` reads only blocks of alignment 1, the byte buffers (`Vec<u8>`,
-// `String` and the boxed secrets): they have no padding and are allocated zeroed,
-// so every byte of theirs is initialized, spare capacity too. The default
-// `realloc` allocates, copies and frees, so a block a growing buffer leaves
-// behind is recorded too.
+// `dealloc` reads a block only inside `freed_by`, and only one of alignment 1: a
+// byte buffer (`Vec<u8>`, `String`, a boxed secret), which has no padding and is
+// allocated zeroed, spare capacity too. `freed_by`'s caller vouches that nothing
+// uninitialized was written to it since. The default `realloc` allocates, copies
+// and frees, so a block a growing buffer leaves behind is recorded too.
 unsafe impl GlobalAlloc for Recorder {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         System.alloc_zeroed(layout)
@@ -72,7 +72,12 @@ impl Drop for Recording {
 
 /// Runs `call` and returns its result with the bytes of every byte buffer it
 /// freed.
-fn freed_by<T>(call: impl FnOnce() -> T) -> (T, Vec<u8>) {
+///
+/// # Safety
+///
+/// Every block of alignment 1 that `call` frees must be initialized in full: none
+/// may hold uninitialized bytes written to it, such as those of a `MaybeUninit`.
+unsafe fn freed_by<T>(call: impl FnOnce() -> T) -> (T, Vec<u8>) {
     let mut log = vec![0u8; LOG_SIZE];
     LOG.set(Some((log.as_mut_ptr(), 0)));
     let recording = Recording;
@@ -145,15 +150,20 @@ fn outputs(assertion: &Assertion) -> Vec<u8> {
 #[test]
 fn test_recorder_sees_unwiped_blocks() {
     let secret = pattern(0x80, 32);
-    let (_, freed) = freed_by(|| drop(secret.to_vec()));
+    // SAFETY: only byte buffers made from `secret` and zeros are freed.
+    let (_, freed) = unsafe { freed_by(|| drop(secret.to_vec())) };
     assert!(holds(&freed, &secret));
-    let (grown, freed) = freed_by(|| {
-        let mut grown = secret.to_vec();
-        grown.extend([0; 64]);
-        grown
-    });
+    // SAFETY: only byte buffers made from `secret` and zeros are freed.
+    let (grown, freed) = unsafe {
+        freed_by(|| {
+            let mut grown = secret.to_vec();
+            grown.extend([0; 64]);
+            grown
+        })
+    };
     assert!(holds(&freed, &secret) && grown.len() == 96);
-    let (_, freed) = freed_by(|| drop(Zeroizing::new(secret.to_vec())));
+    // SAFETY: only byte buffers made from `secret` and zeros are freed.
+    let (_, freed) = unsafe { freed_by(|| drop(Zeroizing::new(secret.to_vec()))) };
     assert!(!holds(&freed, &secret));
 }
 
@@ -161,9 +171,12 @@ fn test_recorder_sees_unwiped_blocks() {
 /// than the log holds is reported.
 #[test]
 fn test_recorder_ends_with_its_call() {
-    let panics = std::panic::catch_unwind(|| freed_by(|| panic!("in the recorded call")));
+    // SAFETY: only initialized byte buffers (the panic text, a filled `Vec`) are freed.
+    let panics =
+        std::panic::catch_unwind(|| unsafe { freed_by(|| panic!("in the recorded call")) });
     assert!(panics.is_err() && LOG.get().is_none());
-    let floods = std::panic::catch_unwind(|| freed_by(|| drop(vec![1u8; LOG_SIZE])));
+    // SAFETY: only initialized byte buffers (the panic text, a filled `Vec`) are freed.
+    let floods = std::panic::catch_unwind(|| unsafe { freed_by(|| drop(vec![1u8; LOG_SIZE])) });
     assert!(floods.is_err() && LOG.get().is_none());
 }
 
@@ -175,18 +188,23 @@ fn test_reply_leaves_no_secret_behind() {
             let output = pattern(0x90, len);
             let encrypted = shared_secret.encrypt(&output).unwrap();
             let reply = reply(&encrypted, vec![]);
-            let (assertion, freed) = freed_by(|| parse_cbor(&reply, Some(shared_secret)).unwrap());
+            // SAFETY: the parser and the assertion hold bytes copied from initialized buffers.
+            let (assertion, freed) =
+                unsafe { freed_by(|| parse_cbor(&reply, Some(shared_secret)).unwrap()) };
             assert_eq!(outputs(&assertion), output);
             for bytes in [&output, &secret, &encrypted] {
                 assert!(!holds(&freed, bytes));
             }
-            let (wiped, freed) = freed_by(|| {
-                let mut assertion = assertion;
-                assertion.zeroize();
-                let wiped = outputs(&assertion);
-                drop(assertion);
-                wiped
-            });
+            // SAFETY: the parser and the assertion hold bytes copied from initialized buffers.
+            let (wiped, freed) = unsafe {
+                freed_by(|| {
+                    let mut assertion = assertion;
+                    assertion.zeroize();
+                    let wiped = outputs(&assertion);
+                    drop(assertion);
+                    wiped
+                })
+            };
             assert_eq!(wiped, vec![0; output.len()]);
             assert!(!holds(&freed, &encrypted));
         }
@@ -201,7 +219,9 @@ fn test_refused_reply_leaves_no_secret_behind() {
         let encrypted = shared_secret.encrypt(&output).unwrap();
         let not_bytes = vec![(3.to_value(), 1.to_value())];
         let reply = reply(&encrypted, not_bytes);
-        let (result, freed) = freed_by(|| parse_cbor(&reply, Some(shared_secret)).is_err());
+        // SAFETY: the parser and the assertion hold bytes copied from initialized buffers.
+        let (result, freed) =
+            unsafe { freed_by(|| parse_cbor(&reply, Some(shared_secret)).is_err()) };
         assert!(result);
         for bytes in [&output, &secret, &encrypted] {
             assert!(!holds(&freed, bytes));
@@ -220,10 +240,13 @@ fn test_zeroize_wipes_every_extension() {
         ],
         ..Default::default()
     };
-    let (_, freed) = freed_by(|| {
-        assertion.zeroize();
-        drop(assertion);
-    });
+    // SAFETY: the assertion holds copies of `secret`.
+    let (_, freed) = unsafe {
+        freed_by(|| {
+            assertion.zeroize();
+            drop(assertion);
+        })
+    };
     assert!(!holds(&freed, &secret));
 }
 
@@ -253,16 +276,19 @@ fn test_collected_assertions_are_counted_and_wiped() {
     ] {
         let mut calls = 0;
         let first = counted(count, &secret);
-        let (result, freed) = freed_by(|| {
-            collect_assertions(first, allow_list, || {
-                calls += 1;
-                if calls > answers {
-                    return Err(anyhow::anyhow!("read error"));
-                }
-                Ok(counted(0, &secret))
+        // SAFETY: the assertions hold copies of `secret`.
+        let (result, freed) = unsafe {
+            freed_by(|| {
+                collect_assertions(first, allow_list, || {
+                    calls += 1;
+                    if calls > answers {
+                        return Err(anyhow::anyhow!("read error"));
+                    }
+                    Ok(counted(0, &secret))
+                })
+                .map(Zeroizing::new)
             })
-            .map(Zeroizing::new)
-        });
+        };
         assert_eq!(
             (calls, result.is_ok()),
             (asked, read),
@@ -281,13 +307,16 @@ fn test_collected_assertions_are_counted_and_wiped() {
 fn test_read_packet_is_wiped() {
     let data = pattern(1, 64);
     for complete in [true, false] {
-        let (same, freed) = freed_by(|| {
-            let packet = read_packet(|buf| {
-                buf.copy_from_slice(&data);
-                complete
-            });
-            packet.is_ok_and(|packet| *packet == data)
-        });
+        // SAFETY: the packet is made of zeros and filled from `data`.
+        let (same, freed) = unsafe {
+            freed_by(|| {
+                let packet = read_packet(|buf| {
+                    buf.copy_from_slice(&data);
+                    complete
+                });
+                packet.is_ok_and(|packet| *packet == data)
+            })
+        };
         assert_eq!(same, complete);
         assert!(!holds(&freed, &data));
     }
@@ -303,8 +332,9 @@ fn test_key_agreement_leaves_no_secret_behind() {
         let peer_public = peer.compute_public_key().unwrap();
         let peer_cose = P256Key::from_bytes(peer_public.as_ref()).unwrap().to_cose();
 
+        // SAFETY: the keys and secrets are arrays and `Vec`s made of zeros or copied bytes.
         let (shared_secret, freed) =
-            freed_by(|| PinUvAuthSharedSecret::new(version, &peer_cose).unwrap());
+            unsafe { freed_by(|| PinUvAuthSharedSecret::new(version, &peer_cose).unwrap()) };
         let public = P256Key::from_cose(shared_secret.public_key()).unwrap();
         let public = agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, public.bytes());
         let z = crate::crypto::agree_ephemeral(peer, &public, |z| z.to_vec()).unwrap();
@@ -314,7 +344,8 @@ fn test_key_agreement_leaves_no_secret_behind() {
         };
         assert!(!holds(&freed, &z) && !holds(&freed, &secret));
 
-        let (_, freed) = freed_by(|| drop((shared_secret.clone(), shared_secret)));
+        // SAFETY: the keys and secrets are arrays and `Vec`s made of zeros or copied bytes.
+        let (_, freed) = unsafe { freed_by(|| drop((shared_secret.clone(), shared_secret))) };
         assert!(!holds(&freed, &secret));
     }
 }
@@ -333,12 +364,15 @@ fn test_response_packets_are_wiped() {
             packets.push(packet);
         }
         let mut packets = packets.into_iter().map(Zeroizing::new);
-        let (same, freed) = freed_by(|| {
-            let first = packets.next().unwrap();
-            let next = || packets.next().ok_or_else(String::new);
-            let response = read_response((CBOR, size.into(), 0), &first, next).unwrap();
-            *response == data[1..]
-        });
+        // SAFETY: the packets and the response hold bytes copied from `data` and zeros.
+        let (same, freed) = unsafe {
+            freed_by(|| {
+                let first = packets.next().unwrap();
+                let next = || packets.next().ok_or_else(String::new);
+                let response = read_response((CBOR, size.into(), 0), &first, next).unwrap();
+                *response == data[1..]
+            })
+        };
         assert!(same);
         assert!(!holds(&freed, &data) && !holds(&freed, &data[1..]));
     }
