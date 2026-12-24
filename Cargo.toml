@@ -20,12 +20,12 @@ aws-lc-rs = ["dep:aws-lc-rs"]
 fips = ["aws-lc-rs", "aws-lc-rs/fips"]
 
 [dependencies]
-aes = "0.9.3"
+aes = { version = "0.9.3", features = ["zeroize"] }
 anyhow = "1.0.104"
 aws-lc-rs = { version = "1.19.0", optional = true }
 base64 = "0.23.1"
 byteorder = "1.5.0"
-cbc = "0.2.1"
+cbc = { version = "0.2.1", features = ["zeroize"] }
 hex = "0.4.3"
 num = "0.4.3"
 pad = "0.1.6"
@@ -34,6 +34,7 @@ ciborium = "0.2.2"
 strum = "0.28.0"
 strum_macros = "0.28.0"
 x509-parser = "0.18.1"
+zeroize = "1.9.1"
 
 
 [dependencies.hidapi]

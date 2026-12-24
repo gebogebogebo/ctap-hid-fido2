@@ -2,6 +2,7 @@ use crate::crypto::rand::{self, SecureRandom};
 use crate::{ctapdef, fidokey::FidoKeyHid, util};
 use anyhow::{anyhow, Error, Result};
 use std::{thread, time};
+use zeroize::Zeroizing;
 
 //pub const USAGE_PAGE_FIDO: u16 = 0xf1d0;
 
@@ -164,7 +165,7 @@ fn get_status_message(status: (u8, u16, u8)) -> String {
     }
 }
 
-fn get_data(status: (u8, u16, u8), payload: Vec<u8>) -> Result<Vec<u8>> {
+fn get_data(status: (u8, u16, u8), payload: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     let statindex = if status.0 == CTAPHID_MSG { 0 } else { 1 };
 
     // data size
@@ -184,21 +185,41 @@ fn get_data(status: (u8, u16, u8), payload: Vec<u8>) -> Result<Vec<u8>> {
     }
 
     // get CBOR
-    let mut data: Vec<u8> = vec![];
-    for n in statindex..datasize {
-        let index: usize = n.into();
-        let dat = payload[index];
-        data.push(dat);
+    let data = payload.get(statindex..datasize.into()).unwrap_or_default();
+    Ok(Zeroizing::new(data.to_vec()))
+}
+
+fn ctaphid_cbor_responce_get_payload_1(packet: &[u8]) -> &[u8] {
+    &packet[7..64]
+}
+
+fn ctaphid_cbor_responce_get_payload_2(packet: &[u8]) -> &[u8] {
+    &packet[5..64]
+}
+
+/// The data of a response whose first packet is `packet_1st`, reading the packets
+/// that follow with `read`. The buffer is sized up front, so appending never
+/// leaves an unwiped copy behind.
+pub(crate) fn read_response(
+    st: (u8, u16, u8),
+    packet_1st: &[u8],
+    mut read: impl FnMut() -> Result<Zeroizing<Vec<u8>>, String>,
+) -> Result<Zeroizing<Vec<u8>>> {
+    let payload_size = usize::from(st.1);
+    let mut payload = Zeroizing::new(Vec::with_capacity(payload_size + PACKET_SIZE));
+    payload.extend_from_slice(ctaphid_cbor_responce_get_payload_1(packet_1st));
+
+    // Is Exists Next Packet?
+    for _ in 1..=100 {
+        if payload.len() >= payload_size {
+            break;
+        }
+        let packet =
+            read().map_err(|_| anyhow!("read err = {}", ctapdef::get_ctap_status_message(0xfe)))?;
+        payload.extend_from_slice(ctaphid_cbor_responce_get_payload_2(&packet));
     }
-    Ok(data)
-}
 
-fn ctaphid_cbor_responce_get_payload_1(packet: &[u8]) -> Vec<u8> {
-    packet[7..64].to_vec()
-}
-
-fn ctaphid_cbor_responce_get_payload_2(packet: &[u8]) -> Vec<u8> {
-    packet[5..64].to_vec()
+    get_data(st, &payload)
 }
 
 fn create_initialization_packet(cid: &[u8], commoand: u8, payload: &[u8]) -> (Vec<u8>, bool) {
@@ -343,7 +364,7 @@ pub fn ctaphid_cancel(device: &FidoKeyHid) -> Result<()> {
     Ok(())
 }
 
-fn ctaphid_cbormsg(device: &FidoKeyHid, command: u8, payload: &[u8]) -> Result<Vec<u8>> {
+fn ctaphid_cbormsg(device: &FidoKeyHid, command: u8, payload: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     if device.enable_log {
         println!();
         println!("-- send cbor({:02})", payload.len());
@@ -377,7 +398,7 @@ fn ctaphid_cbormsg(device: &FidoKeyHid, command: u8, payload: &[u8]) -> Result<V
     // read - 1st packet
     let mut keep_alive_msg_flag = false;
     let mut st: (u8, u16, u8) = (0, 0, 0);
-    let mut packet_1st = vec![];
+    let mut packet_1st = Zeroizing::new(vec![]);
     for _counter in 0..500 {
         // println!("counter: {:?}", _counter);
 
@@ -440,36 +461,7 @@ fn ctaphid_cbormsg(device: &FidoKeyHid, command: u8, payload: &[u8]) -> Result<V
             get_status_message(st)
         )))
     } else {
-        let mut payload = ctaphid_cbor_responce_get_payload_1(&packet_1st);
-
-        // Is Exists Next Packet?
-        let payload_size = st.1;
-        if (payload.len() as u16) < payload_size {
-            for _ in 1..=100 {
-                // read next packet
-                let buf = match device.read() {
-                    Ok(res) => res,
-                    Err(_error) => {
-                        let msg = format!("read err = {}", ctapdef::get_ctap_status_message(0xfe));
-                        return Err(anyhow!(msg));
-                    }
-                };
-                //println!("Read: {:?} byte", &buf[..res]);
-
-                let mut p2 = ctaphid_cbor_responce_get_payload_2(&buf);
-
-                // Append to payload
-                payload.append(&mut p2);
-
-                // Is there another packet?
-                if (payload.len() as u16) >= payload_size {
-                    break;
-                }
-            }
-        }
-
-        // get data
-        let data = get_data(st, payload)?;
+        let data = read_response(st, &packet_1st, || device.read())?;
 
         if device.enable_log {
             println!();
@@ -482,11 +474,11 @@ fn ctaphid_cbormsg(device: &FidoKeyHid, command: u8, payload: &[u8]) -> Result<V
     }
 }
 
-pub fn ctaphid_cbor(device: &FidoKeyHid, payload: &[u8]) -> Result<Vec<u8>> {
+pub fn ctaphid_cbor(device: &FidoKeyHid, payload: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     ctaphid_cbormsg(device, CTAPHID_CBOR, payload)
 }
 
-pub fn ctaphid_msg(device: &FidoKeyHid, payload: &[u8]) -> Result<Vec<u8>> {
+pub fn ctaphid_msg(device: &FidoKeyHid, payload: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     ctaphid_cbormsg(device, CTAPHID_MSG, payload)
 }
 
@@ -497,7 +489,7 @@ pub fn send_apdu(
     p1: u8,
     p2: u8,
     data: &[u8],
-) -> Result<Vec<u8>> {
+) -> Result<Zeroizing<Vec<u8>>> {
     /*
     Packs and sends an APDU for use in CTAP1 commands.
     This is a low-level method mainly used internally. Avoid calling it
@@ -650,29 +642,29 @@ mod tests {
     fn test_get_data_cbor() {
         // status byte 0x00 followed by CBOR data
         let payload = vec![0x00, 0xa1, 0x01, 0x02];
-        let data = get_data((CTAPHID_CBOR, 4, 0x00), payload).unwrap();
-        assert_eq!(data, vec![0xa1, 0x01, 0x02]);
+        let data = get_data((CTAPHID_CBOR, 4, 0x00), &payload).unwrap();
+        assert_eq!(*data, [0xa1, 0x01, 0x02]);
     }
 
     #[test]
     fn test_get_data_u2f() {
         // data + SW1 SW2
         let payload = vec![0x01, 0x02, 0x90, 0x00];
-        let data = get_data((CTAPHID_MSG, 4, 0x90), payload).unwrap();
-        assert_eq!(data, vec![0x01, 0x02]);
+        let data = get_data((CTAPHID_MSG, 4, 0x90), &payload).unwrap();
+        assert_eq!(*data, [0x01, 0x02]);
     }
 
     #[test]
     fn test_get_data_bcnt_past_payload_is_error() {
         // The device claims more bytes than were received.
         let payload = vec![0u8; 5957];
-        assert!(get_data((CTAPHID_CBOR, 5957, 0x00), payload.clone()).is_ok());
-        assert!(get_data((CTAPHID_CBOR, 5958, 0x00), payload.clone()).is_err());
-        assert!(get_data((CTAPHID_CBOR, 0xffff, 0x00), payload).is_err());
+        assert!(get_data((CTAPHID_CBOR, 5957, 0x00), &payload).is_ok());
+        assert!(get_data((CTAPHID_CBOR, 5958, 0x00), &payload).is_err());
+        assert!(get_data((CTAPHID_CBOR, 0xffff, 0x00), &payload).is_err());
     }
 
     #[test]
     fn test_get_data_u2f_bcnt_too_small_is_error() {
-        assert!(get_data((CTAPHID_MSG, 1, 0x90), vec![0x90]).is_err());
+        assert!(get_data((CTAPHID_MSG, 1, 0x90), &[0x90]).is_err());
     }
 }

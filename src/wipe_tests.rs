@@ -1,0 +1,241 @@
+//! No heap block is freed with the `hmac-secret` output, the PIN/UV shared secret
+//! or the encrypted reply still in it. The test allocator copies every block a
+//! thread frees inside [`freed_by`] just before it is freed; the tests then look
+//! for the secrets in those copies. Copies on the stack are not covered.
+
+use crate::crypto::{agreement, rand};
+use crate::ctaphid::read_response;
+use crate::encrypt::cose::CoseKey;
+use crate::encrypt::p256::P256Key;
+use crate::encrypt::shared_secret::SharedSecret;
+use crate::encrypt::shared_secret2::SharedSecret2;
+use crate::fidokey::get_assertion::get_assertion_params::{Assertion, Extension};
+use crate::fidokey::get_assertion::get_assertion_response::parse_cbor;
+use crate::pin_uv_auth_protocol::PinUvAuthSharedSecret;
+use crate::util_ciborium::ToValue;
+use ciborium::value::Value;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::ptr;
+use zeroize::{Zeroize, Zeroizing};
+
+const LOG_SIZE: usize = 1 << 20;
+
+struct Recorder;
+
+#[global_allocator]
+static RECORDER: Recorder = Recorder;
+
+thread_local! {
+    /// The log of the running [`freed_by`]: its start and the bytes used.
+    static LOG: Cell<Option<(*mut u8, usize)>> = const { Cell::new(None) };
+}
+
+// SAFETY: every call goes to `System`. Blocks are allocated zeroed, so `dealloc`
+// reads initialized bytes only. The default `realloc` allocates, copies and
+// frees, so a block a growing buffer leaves behind is recorded too.
+unsafe impl GlobalAlloc for Recorder {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        System.alloc_zeroed(layout)
+    }
+
+    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+        if let Ok(Some((log, used))) = LOG.try_with(Cell::get) {
+            // One zero byte more, so that two blocks never read as one.
+            let end = used + layout.size() + 1;
+            assert!(end <= LOG_SIZE, "the log is full");
+            ptr::copy_nonoverlapping(block, log.add(used), layout.size());
+            LOG.with(|cell| cell.set(Some((log, end))));
+        }
+        System.dealloc(block, layout)
+    }
+}
+
+/// Runs `call` and returns its result with the bytes of every block it freed.
+fn freed_by<T>(call: impl FnOnce() -> T) -> (T, Vec<u8>) {
+    let mut log = vec![0u8; LOG_SIZE];
+    LOG.with(|cell| cell.set(Some((log.as_mut_ptr(), 0))));
+    let result = call();
+    let (_, used) = LOG.with(Cell::take).unwrap();
+    log.truncate(used);
+    (result, log)
+}
+
+/// Whether any 16-byte piece of `secret` is in `freed`.
+fn holds(freed: &[u8], secret: &[u8]) -> bool {
+    let mut pieces = secret.as_chunks::<16>().0.iter();
+    pieces.any(|piece| freed.windows(16).any(|window| window == piece))
+}
+
+/// `len` bytes without a repeated 16-byte piece.
+fn pattern(first: u8, len: u8) -> Vec<u8> {
+    (0..len).map(|i| first.wrapping_add(i)).collect()
+}
+
+/// A shared secret of each protocol, with its bytes.
+fn shared_secrets() -> [(PinUvAuthSharedSecret, Vec<u8>); 2] {
+    let (one, two) = (pattern(0x10, 32), pattern(0x40, 64));
+    let public_key = CoseKey::default();
+    let mut first = SharedSecret::default();
+    first.secret.copy_from_slice(&one);
+    let mut second = SharedSecret2 {
+        secret: Box::new(Zeroizing::new([0; 64])),
+        public_key,
+    };
+    second.secret.copy_from_slice(&two);
+    [
+        (PinUvAuthSharedSecret::One(first), one),
+        (PinUvAuthSharedSecret::Two(second), two),
+    ]
+}
+
+fn cbor(map: Vec<(Value, Value)>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    ciborium::ser::into_writer(&Value::Map(map), &mut bytes).unwrap();
+    bytes
+}
+
+/// A `getAssertion` reply that carries `encrypted` as its `hmac-secret`, followed
+/// by the fields of `rest`.
+fn reply(encrypted: &[u8], rest: Vec<(Value, Value)>) -> Vec<u8> {
+    let mut auth_data = vec![0xee; 32];
+    auth_data.extend([0x81, 0, 0, 0, 1]); // UP and ED, then signCount
+    auth_data.extend(cbor(vec![(
+        "hmac-secret".to_value(),
+        encrypted.to_vec().to_value(),
+    )]));
+    let mut map = vec![(2.to_value(), auth_data.to_value())];
+    map.extend(rest);
+    cbor(map)
+}
+
+fn outputs(assertion: &Assertion) -> Vec<u8> {
+    match &assertion.extensions[..] {
+        [Extension::HmacSecret(Some(one))] => one.to_vec(),
+        [Extension::HmacSecret2(Some((one, two)))] => [*one, *two].concat(),
+        other => panic!("unexpected extensions: {:?}", other),
+    }
+}
+
+/// The recorder sees a plain buffer that is freed, and one left by a growing
+/// buffer, and nothing of a buffer that wipes itself.
+#[test]
+fn test_recorder_sees_unwiped_blocks() {
+    let secret = pattern(0x80, 32);
+    let (_, freed) = freed_by(|| drop(secret.to_vec()));
+    assert!(holds(&freed, &secret));
+    let (grown, freed) = freed_by(|| {
+        let mut grown = secret.to_vec();
+        grown.extend([0; 64]);
+        grown
+    });
+    assert!(holds(&freed, &secret) && grown.len() == 96);
+    let (_, freed) = freed_by(|| drop(Zeroizing::new(secret.to_vec())));
+    assert!(!holds(&freed, &secret));
+}
+
+/// Parsing a reply with one or two outputs, then wiping the assertion.
+#[test]
+fn test_reply_leaves_no_secret_behind() {
+    for len in [32, 64] {
+        for (shared_secret, secret) in shared_secrets() {
+            let output = pattern(0x90, len);
+            let encrypted = shared_secret.encrypt(&output).unwrap();
+            let reply = reply(&encrypted, vec![]);
+            let (assertion, freed) = freed_by(|| parse_cbor(&reply, Some(shared_secret)).unwrap());
+            assert_eq!(outputs(&assertion), output);
+            for bytes in [&output, &secret, &encrypted] {
+                assert!(!holds(&freed, bytes));
+            }
+            let (_, freed) = freed_by(|| {
+                let mut assertion = assertion;
+                assertion.zeroize();
+            });
+            assert!(!holds(&freed, &output) && !holds(&freed, &encrypted));
+        }
+    }
+}
+
+/// A reply refused after its output was decrypted.
+#[test]
+fn test_refused_reply_leaves_no_secret_behind() {
+    for (shared_secret, secret) in shared_secrets() {
+        let output = pattern(0x90, 32);
+        let encrypted = shared_secret.encrypt(&output).unwrap();
+        let not_bytes = vec![(3.to_value(), 1.to_value())];
+        let reply = reply(&encrypted, not_bytes);
+        let (result, freed) = freed_by(|| parse_cbor(&reply, Some(shared_secret)).is_err());
+        assert!(result);
+        for bytes in [&output, &secret, &encrypted] {
+            assert!(!holds(&freed, bytes));
+        }
+    }
+}
+
+/// Every extension that carries a secret is wiped in place.
+#[test]
+fn test_zeroize_wipes_every_extension() {
+    let secret = pattern(0x90, 32);
+    let mut assertion = Assertion {
+        extensions: vec![
+            Extension::LargeBlobKey((None, Some(secret.clone()))),
+            Extension::CredBlob((None, Some(secret.clone()))),
+        ],
+        ..Default::default()
+    };
+    let (_, freed) = freed_by(|| {
+        assertion.zeroize();
+        drop(assertion);
+    });
+    assert!(!holds(&freed, &secret));
+}
+
+/// Agreeing on a shared secret, cloning it and dropping both, for each protocol.
+/// The peer computes the ECDH result too, which protocol 2 derives its keys from.
+#[test]
+fn test_key_agreement_leaves_no_secret_behind() {
+    for version in [1, 2] {
+        let rng = rand::SystemRandom::new();
+        let peer = agreement::EphemeralPrivateKey::generate(&agreement::ECDH_P256, &rng).unwrap();
+        let peer_public = peer.compute_public_key().unwrap();
+        let peer_cose = P256Key::from_bytes(peer_public.as_ref()).unwrap().to_cose();
+
+        let (shared_secret, freed) =
+            freed_by(|| PinUvAuthSharedSecret::new(version, &peer_cose).unwrap());
+        let public = P256Key::from_cose(shared_secret.public_key()).unwrap();
+        let public = agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, public.bytes());
+        let z = crate::crypto::agree_ephemeral(peer, &public, |z| z.to_vec()).unwrap();
+        let secret = match &shared_secret {
+            PinUvAuthSharedSecret::One(one) => one.secret.to_vec(),
+            PinUvAuthSharedSecret::Two(two) => two.secret.to_vec(),
+        };
+        assert!(!holds(&freed, &z) && !holds(&freed, &secret));
+
+        let (_, freed) = freed_by(|| drop((shared_secret.clone(), shared_secret)));
+        assert!(!holds(&freed, &secret));
+    }
+}
+
+/// Reading a response of one packet and of three.
+#[test]
+fn test_response_packets_are_wiped() {
+    const CBOR: u8 = 0x90; // CTAPHID_CBOR
+    for size in [57u8, 150] {
+        let data = pattern(1, size);
+        // cid(4) cmd(1) bcnt(2) data(57), then cid(4) seq(1) data(59)
+        let mut packets = vec![[&[0u8; 7][..], &data[..57]].concat()];
+        for chunk in data[57..].chunks(59) {
+            let mut packet = [&[0u8; 5][..], chunk].concat();
+            packet.resize(64, 0);
+            packets.push(packet);
+        }
+        let mut packets = packets.into_iter().map(Zeroizing::new);
+        let (response, freed) = freed_by(|| {
+            let first = packets.next().unwrap();
+            let next = || packets.next().ok_or_else(String::new);
+            read_response((CBOR, size.into(), 0), &first, next).unwrap()
+        });
+        assert_eq!(*response, data[1..]);
+        assert!(!holds(&freed, &data) && !holds(&freed, &data[1..]));
+    }
+}

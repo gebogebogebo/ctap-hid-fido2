@@ -2,6 +2,8 @@ use anyhow::{anyhow, Result};
 use ciborium::value::Value;
 use num::NumCast;
 use std::io::Cursor;
+use std::ops::Deref;
+use zeroize::Zeroize;
 
 #[allow(dead_code)]
 pub(crate) trait ToValue {
@@ -92,6 +94,34 @@ pub(crate) fn cbor_bytes_to_map(bytes: &[u8]) -> Result<Vec<(Value, Value)>> {
     }
 }
 
+/// A parsed map whose byte strings are wiped when it is dropped, on an early
+/// return too.
+pub(crate) struct WipedMap(Vec<(Value, Value)>);
+
+impl WipedMap {
+    pub(crate) fn parse(bytes: &[u8]) -> Result<Self> {
+        cbor_bytes_to_map(bytes).map(Self)
+    }
+}
+
+impl Deref for WipedMap {
+    type Target = [(Value, Value)];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for WipedMap {
+    fn drop(&mut self) {
+        for (_, value) in &mut self.0 {
+            if let Value::Bytes(bytes) = value {
+                bytes.zeroize();
+            }
+        }
+    }
+}
+
 #[allow(dead_code)]
 pub(crate) fn cbor_value_to_vec_string(value: &Value) -> Result<Vec<String>> {
     if let Value::Array(x) = value {
@@ -148,6 +178,15 @@ pub(crate) fn cbor_value_to_bool(value: &Value) -> Result<bool> {
 pub(crate) fn cbor_value_to_vec_u8(value: &Value) -> Result<Vec<u8>> {
     if let Value::Bytes(bytes) = value {
         Ok(bytes.clone())
+    } else {
+        Err(anyhow!("Cast Error: Value is not Bytes."))
+    }
+}
+
+/// The bytes of a byte string, without copying them.
+pub(crate) fn cbor_value_as_bytes(value: &Value) -> Result<&[u8]> {
+    if let Value::Bytes(bytes) = value {
+        Ok(bytes)
     } else {
         Err(anyhow!("Cast Error: Value is not Bytes."))
     }

@@ -85,7 +85,7 @@ impl FidoKeyHid {
         // CTAP1_INS.Version = 3
         match ctaphid::send_apdu(self, 0, 3, 0, 0, &_data) {
             Ok(result) => {
-                let version: String = String::from_utf8(result).unwrap();
+                let version: String = String::from_utf8(result.to_vec()).unwrap();
                 Ok(version)
             }
             Err(error) => Err(anyhow!(error)),

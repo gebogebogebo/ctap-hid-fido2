@@ -3,6 +3,7 @@ use anyhow::{anyhow, Result};
 use hidapi::HidApi;
 use std::ffi::CString;
 use std::sync::Mutex;
+use zeroize::Zeroizing;
 
 // Complex Submodules
 pub mod authenticator_config;
@@ -78,8 +79,9 @@ impl FidoKeyHid {
         }
     }
 
-    pub(crate) fn read(&self) -> Result<Vec<u8>, String> {
-        let mut buf: Vec<u8> = vec![0; 64];
+    /// Reads one packet; it is wiped when dropped.
+    pub(crate) fn read(&self) -> Result<Zeroizing<Vec<u8>>, String> {
+        let mut buf = Zeroizing::new(vec![0; 64]);
         let device = self.device_internal.lock().map_err(|e| e.to_string())?;
         match device.read(&mut buf[..]) {
             Ok(_) => Ok(buf),
