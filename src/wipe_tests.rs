@@ -1,7 +1,9 @@
 //! No heap block is freed with the `hmac-secret` output, the PIN/UV shared secret
-//! or the encrypted reply still in it. The test allocator copies every block a
-//! thread frees inside [`freed_by`] just before it is freed; the tests then look
-//! for the secrets in those copies. Copies on the stack are not covered.
+//! or the encrypted reply still in it. The test allocator copies every byte
+//! buffer a thread frees inside [`freed_by`] just before it is freed; the tests
+//! then look for the secrets in those copies. Not covered: copies on the stack,
+//! and blocks of other types, whose padding may not be read. The one such block
+//! that holds an output, `Assertion::extensions`, is checked by value.
 
 use crate::crypto::{agreement, rand};
 use crate::ctaphid::read_response;
@@ -27,36 +29,55 @@ struct Recorder;
 static RECORDER: Recorder = Recorder;
 
 thread_local! {
-    /// The log of the running [`freed_by`]: its start and the bytes used.
+    /// The log of the running [`freed_by`]: its start and the bytes it needs.
     static LOG: Cell<Option<(*mut u8, usize)>> = const { Cell::new(None) };
 }
 
-// SAFETY: every call goes to `System`. Blocks are allocated zeroed, so `dealloc`
-// reads initialized bytes only. The default `realloc` allocates, copies and
-// frees, so a block a growing buffer leaves behind is recorded too.
+// SAFETY: every call goes to `System`, and nothing here panics or allocates.
+// `dealloc` reads only blocks of alignment 1, the byte buffers (`Vec<u8>`,
+// `String` and the boxed secrets): they have no padding and are allocated zeroed,
+// so every byte of theirs is initialized, spare capacity too. The default
+// `realloc` allocates, copies and frees, so a block a growing buffer leaves
+// behind is recorded too.
 unsafe impl GlobalAlloc for Recorder {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         System.alloc_zeroed(layout)
     }
 
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
-        if let Ok(Some((log, used))) = LOG.try_with(Cell::get) {
+        if let (1, Ok(Some((log, used)))) = (layout.align(), LOG.try_with(Cell::get)) {
             // One zero byte more, so that two blocks never read as one.
-            let end = used + layout.size() + 1;
-            assert!(end <= LOG_SIZE, "the log is full");
-            ptr::copy_nonoverlapping(block, log.add(used), layout.size());
-            LOG.with(|cell| cell.set(Some((log, end))));
+            let end = used.saturating_add(layout.size()).saturating_add(1);
+            // A block that does not fit is only counted: `freed_by` reports it.
+            if end <= LOG_SIZE {
+                ptr::copy_nonoverlapping(block, log.add(used), layout.size());
+            }
+            let _ = LOG.try_with(|cell| cell.set(Some((log, end))));
         }
         System.dealloc(block, layout)
     }
 }
 
-/// Runs `call` and returns its result with the bytes of every block it freed.
+/// Ends the recording when dropped, so a panic in the recorded call ends it
+/// before the log is freed.
+struct Recording;
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        LOG.set(None);
+    }
+}
+
+/// Runs `call` and returns its result with the bytes of every byte buffer it
+/// freed.
 fn freed_by<T>(call: impl FnOnce() -> T) -> (T, Vec<u8>) {
     let mut log = vec![0u8; LOG_SIZE];
-    LOG.with(|cell| cell.set(Some((log.as_mut_ptr(), 0))));
+    LOG.set(Some((log.as_mut_ptr(), 0)));
+    let recording = Recording;
     let result = call();
-    let (_, used) = LOG.with(Cell::take).unwrap();
+    let (_, used) = LOG.get().unwrap();
+    drop(recording);
+    assert!(used <= LOG_SIZE, "the log is full");
     log.truncate(used);
     (result, log)
 }
@@ -134,6 +155,16 @@ fn test_recorder_sees_unwiped_blocks() {
     assert!(!holds(&freed, &secret));
 }
 
+/// A panic in the recorded call ends the recording, and a call that frees more
+/// than the log holds is reported.
+#[test]
+fn test_recorder_ends_with_its_call() {
+    let panics = std::panic::catch_unwind(|| freed_by(|| panic!("in the recorded call")));
+    assert!(panics.is_err() && LOG.get().is_none());
+    let floods = std::panic::catch_unwind(|| freed_by(|| drop(vec![1u8; LOG_SIZE])));
+    assert!(floods.is_err() && LOG.get().is_none());
+}
+
 /// Parsing a reply with one or two outputs, then wiping the assertion.
 #[test]
 fn test_reply_leaves_no_secret_behind() {
@@ -147,11 +178,15 @@ fn test_reply_leaves_no_secret_behind() {
             for bytes in [&output, &secret, &encrypted] {
                 assert!(!holds(&freed, bytes));
             }
-            let (_, freed) = freed_by(|| {
+            let (wiped, freed) = freed_by(|| {
                 let mut assertion = assertion;
                 assertion.zeroize();
+                let wiped = outputs(&assertion);
+                drop(assertion);
+                wiped
             });
-            assert!(!holds(&freed, &output) && !holds(&freed, &encrypted));
+            assert_eq!(wiped, vec![0; output.len()]);
+            assert!(!holds(&freed, &encrypted));
         }
     }
 }
@@ -216,7 +251,7 @@ fn test_key_agreement_leaves_no_secret_behind() {
     }
 }
 
-/// Reading a response of one packet and of three.
+/// Reading a response of one packet and of three, then dropping it.
 #[test]
 fn test_response_packets_are_wiped() {
     const CBOR: u8 = 0x90; // CTAPHID_CBOR
@@ -230,12 +265,13 @@ fn test_response_packets_are_wiped() {
             packets.push(packet);
         }
         let mut packets = packets.into_iter().map(Zeroizing::new);
-        let (response, freed) = freed_by(|| {
+        let (same, freed) = freed_by(|| {
             let first = packets.next().unwrap();
             let next = || packets.next().ok_or_else(String::new);
-            read_response((CBOR, size.into(), 0), &first, next).unwrap()
+            let response = read_response((CBOR, size.into(), 0), &first, next).unwrap();
+            *response == data[1..]
         });
-        assert_eq!(*response, data[1..]);
+        assert!(same);
         assert!(!holds(&freed, &data) && !holds(&freed, &data[1..]));
     }
 }
