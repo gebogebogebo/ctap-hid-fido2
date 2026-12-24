@@ -53,14 +53,7 @@ impl FidoKeyHid {
             hmac_ext.map(|ext| ext.shared_secret),
         )?;
 
-        // Wiped if a later assertion fails.
-        let mut asss = Zeroizing::new(vec![ass]);
-        for _ in 0..remaining_assertions(asss[0].number_of_credentials, credential_ids.len())? {
-            let ass = get_next_assertion(self)?;
-            asss.push(ass);
-        }
-
-        Ok(std::mem::take(&mut *asss))
+        collect_assertions(ass, credential_ids.len(), || get_next_assertion(self))
     }
 
     /// Authentication command(with PIN , non Resident Key)
@@ -137,6 +130,20 @@ impl FidoKeyHid {
         let args = builder.build();
         self.get_assertion_with_args(&args)
     }
+}
+
+/// `first` and the assertions that follow it, each asked for with `next`. All are
+/// wiped if the count is refused or a later one fails.
+pub(crate) fn collect_assertions(
+    first: Assertion,
+    allow_list: usize,
+    mut next: impl FnMut() -> Result<Assertion>,
+) -> Result<Vec<Assertion>> {
+    let mut asss = Zeroizing::new(vec![first]);
+    for _ in 0..remaining_assertions(asss[0].number_of_credentials, allow_list)? {
+        asss.push(next()?);
+    }
+    Ok(std::mem::take(&mut *asss))
 }
 
 /// How many assertions to ask for after the first. `number_of_credentials` comes

@@ -11,8 +11,10 @@ use crate::encrypt::cose::CoseKey;
 use crate::encrypt::p256::P256Key;
 use crate::encrypt::shared_secret::SharedSecret;
 use crate::encrypt::shared_secret2::SharedSecret2;
+use crate::fidokey::get_assertion::collect_assertions;
 use crate::fidokey::get_assertion::get_assertion_params::{Assertion, Extension};
 use crate::fidokey::get_assertion::get_assertion_response::parse_cbor;
+use crate::fidokey::read_packet;
 use crate::pin_uv_auth_protocol::PinUvAuthSharedSecret;
 use crate::util_ciborium::ToValue;
 use ciborium::value::Value;
@@ -223,6 +225,72 @@ fn test_zeroize_wipes_every_extension() {
         drop(assertion);
     });
     assert!(!holds(&freed, &secret));
+}
+
+/// An assertion that says how many there are, with `auth_data` in it.
+fn counted(number_of_credentials: i32, auth_data: &[u8]) -> Assertion {
+    Assertion {
+        number_of_credentials,
+        auth_data: auth_data.to_vec(),
+        ..Default::default()
+    }
+}
+
+/// The assertions a reply announces are asked for, one by one; a count the allow
+/// list cannot hold asks for none. A refused count or a failed later assertion
+/// wipes those already read.
+#[test]
+fn test_collected_assertions_are_counted_and_wiped() {
+    let secret = pattern(0x90, 32);
+    // (numberOfCredentials, allow list size, answers before a failure, asked, all read)
+    for (count, allow_list, answers, asked, read) in [
+        (1, 1, 9, 0, true),
+        (3, 3, 9, 2, true),
+        (2, 1, 9, 0, false),
+        (i32::MAX, 1, 9, 0, false),
+        (-1, 1, 9, 0, false),
+        (3, 3, 1, 2, false),
+    ] {
+        let mut calls = 0;
+        let first = counted(count, &secret);
+        let (result, freed) = freed_by(|| {
+            collect_assertions(first, allow_list, || {
+                calls += 1;
+                if calls > answers {
+                    return Err(anyhow::anyhow!("read error"));
+                }
+                Ok(counted(0, &secret))
+            })
+            .map(Zeroizing::new)
+        });
+        assert_eq!(
+            (calls, result.is_ok()),
+            (asked, read),
+            "{count} {allow_list}"
+        );
+        assert_eq!(
+            result.map_or(0, |all| all.len()),
+            if read { asked + 1 } else { 0 }
+        );
+        assert!(!holds(&freed, &secret));
+    }
+}
+
+/// A packet is wiped when dropped, and when its read fails half-way.
+#[test]
+fn test_read_packet_is_wiped() {
+    let data = pattern(1, 64);
+    for complete in [true, false] {
+        let (same, freed) = freed_by(|| {
+            let packet = read_packet(|buf| {
+                buf.copy_from_slice(&data);
+                complete
+            });
+            packet.is_ok_and(|packet| *packet == data)
+        });
+        assert_eq!(same, complete);
+        assert!(!holds(&freed, &data));
+    }
 }
 
 /// Agreeing on a shared secret, cloning it and dropping both, for each protocol.

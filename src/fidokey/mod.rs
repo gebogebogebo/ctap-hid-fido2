@@ -79,14 +79,9 @@ impl FidoKeyHid {
         }
     }
 
-    /// Reads one packet; it is wiped when dropped.
     pub(crate) fn read(&self) -> Result<Zeroizing<Vec<u8>>, String> {
-        let mut buf = Zeroizing::new(vec![0; 64]);
         let device = self.device_internal.lock().map_err(|e| e.to_string())?;
-        match device.read(&mut buf[..]) {
-            Ok(_) => Ok(buf),
-            Err(_) => Err("read error".into()),
-        }
+        read_packet(|buf| device.read(buf).is_ok())
     }
 
     // init or get CID
@@ -111,6 +106,18 @@ impl FidoKeyHid {
         let new_cid = crate::ctaphid::ctaphid_init(self)?;
         *cid_guard = Some(new_cid);
         Ok(new_cid)
+    }
+}
+
+/// One packet, filled by `read`; it is wiped when dropped, after a failed read too.
+pub(crate) fn read_packet(
+    read: impl FnOnce(&mut [u8]) -> bool,
+) -> Result<Zeroizing<Vec<u8>>, String> {
+    let mut buf = Zeroizing::new(vec![0; 64]);
+    if read(&mut buf) {
+        Ok(buf)
+    } else {
+        Err("read error".into())
     }
 }
 
