@@ -6,6 +6,7 @@ use crate::util_ciborium;
 use anyhow::Result;
 use ciborium::value::Value;
 use std::io::Cursor;
+use zeroize::Zeroizing;
 
 fn parse_cbor_att_stmt(obj: &Value, att: &mut Attestation) -> Result<()> {
     if let Ok(map) = util_ciborium::extract_map_ref(obj) {
@@ -97,9 +98,10 @@ fn parse_cbor_authdata(authdata: &[u8], attestation: &mut Attestation) -> Result
 }
 
 pub fn parse_cbor(bytes: &[u8]) -> Result<Attestation> {
-    let mut attestation = Attestation::default();
-    let maps = util_ciborium::cbor_bytes_to_map(bytes)?;
-    for (key, val) in &maps {
+    // Wiped if a later field of the reply is refused.
+    let mut attestation = Zeroizing::new(Attestation::default());
+    let maps = util_ciborium::WipedMap::parse(bytes)?;
+    for (key, val) in maps.iter() {
         if util_ciborium::is_integer(key) {
             match util_ciborium::integer_to_i64(key)? {
                 0x01 => attestation.fmt = util_ciborium::cbor_value_to_str(val)?,
@@ -118,7 +120,7 @@ pub fn parse_cbor(bytes: &[u8]) -> Result<Attestation> {
             }
         }
     }
-    Ok(attestation)
+    Ok(std::mem::take(&mut *attestation))
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
-//! No heap block is freed with the `hmac-secret` output, the PIN/UV shared secret
-//! or the encrypted reply still in it. The test allocator copies every byte
+//! No heap block is freed with the `hmac-secret` output or salts, the PIN/UV shared
+//! secret, the new PIN, the PIN token, a `largeBlobKey` or the encrypted reply still
+//! in it. The test allocator copies every byte
 //! buffer a thread frees inside [`freed_by`] just before it is freed; the tests
 //! then look for the secrets in those copies. Not covered: copies on the stack,
 //! and blocks of other types, whose padding may not be read. The one such block
@@ -11,10 +12,16 @@ use crate::encrypt::cose::CoseKey;
 use crate::encrypt::p256::P256Key;
 use crate::encrypt::shared_secret::SharedSecret;
 use crate::encrypt::shared_secret2::SharedSecret2;
+use crate::fidokey::credential_management::collect_credentials;
+use crate::fidokey::credential_management::credential_management_command::{self, SubCommand};
+use crate::fidokey::credential_management::credential_management_response;
 use crate::fidokey::get_assertion::collect_assertions;
 use crate::fidokey::get_assertion::get_assertion_params::{Assertion, Extension};
 use crate::fidokey::get_assertion::get_assertion_response::parse_cbor;
+use crate::fidokey::make_credential::{make_credential_response, Extension as Mext};
+use crate::fidokey::pin::client_pin::padding_pin_64;
 use crate::fidokey::read_packet;
+use crate::hmac_ext::join_salts;
 use crate::pin_uv_auth_protocol::PinUvAuthSharedSecret;
 use crate::util_ciborium::ToValue;
 use ciborium::value::Value;
@@ -375,5 +382,162 @@ fn test_response_packets_are_wiped() {
         };
         assert!(same);
         assert!(!holds(&freed, &data) && !holds(&freed, &data[1..]));
+    }
+}
+
+/// Padding a new PIN and encrypting it, for each protocol.
+#[test]
+fn test_new_pin_is_wiped() {
+    let pin = "0123456789abcdefghijklmnopqrstuv";
+    for (shared_secret, _) in shared_secrets() {
+        // SAFETY: the buffers are made of zeros and bytes copied from `pin`.
+        let (encrypted, freed) = unsafe {
+            freed_by(|| {
+                let padded = padding_pin_64(pin).unwrap();
+                shared_secret.encrypt(&padded).unwrap()
+            })
+        };
+        let padded = shared_secret.decrypt(&encrypted).unwrap();
+        assert_eq!(padded[..32], *pin.as_bytes());
+        assert!(!holds(&freed, pin.as_bytes()));
+    }
+}
+
+/// Joining one or two salts and encrypting them, for each protocol.
+#[test]
+fn test_salts_are_wiped() {
+    let salts = pattern(0x90, 64);
+    let salt1: [u8; 32] = salts[..32].try_into().unwrap();
+    let salt2: [u8; 32] = salts[32..].try_into().unwrap();
+    for (second, len) in [(None, 32), (Some(&salt2), 64)] {
+        for (shared_secret, _) in shared_secrets() {
+            // SAFETY: the buffers hold bytes copied from the salts, or zeros.
+            let (encrypted, freed) =
+                unsafe { freed_by(|| shared_secret.encrypt(&join_salts(&salt1, second)).unwrap()) };
+            assert_eq!(*shared_secret.decrypt(&encrypted).unwrap(), salts[..len]);
+            assert!(!holds(&freed, &salts));
+        }
+    }
+}
+
+/// Decrypting a PIN token, making a request with it, cloning it and dropping both.
+#[test]
+fn test_pin_token_is_wiped() {
+    let key = pattern(0x90, 32);
+    for (version, (shared_secret, _)) in (1..).zip(shared_secrets()) {
+        let encrypted = shared_secret.encrypt(&key).unwrap();
+        // SAFETY: the token and the request are made of initialized bytes.
+        let (same, freed) = unsafe {
+            freed_by(|| {
+                let token = shared_secret.decrypt_token(&encrypted).unwrap();
+                credential_management_command::create_payload(
+                    Some(&token),
+                    SubCommand::EnumerateRPsBegin,
+                    false,
+                    version,
+                )
+                .unwrap();
+                token.clone().key == key
+            })
+        };
+        assert!(same);
+        assert!(!holds(&freed, &key));
+    }
+}
+
+/// Parsing a `makeCredential` reply with a `largeBlobKey`, then wiping the
+/// attestation; and a reply refused after the key was read.
+#[test]
+fn test_make_credential_wipes_large_blob_key() {
+    let key = pattern(0x90, 32);
+    for refused in [false, true] {
+        let mut map = vec![(5.to_value(), key.to_value())];
+        if refused {
+            map.push((1.to_value(), 1.to_value())); // fmt is not a text
+        }
+        let reply = cbor(map);
+        // SAFETY: the parser and the attestation hold bytes copied from `reply`.
+        let (result, freed) = unsafe { freed_by(|| make_credential_response::parse_cbor(&reply)) };
+        assert!(!holds(&freed, &key));
+        assert_eq!(result.is_err(), refused);
+        let Ok(mut attestation) = result else {
+            continue;
+        };
+        assert!(matches!(
+            &attestation.extensions[..],
+            [Mext::LargeBlobKey((None, Some(bytes)))] if *bytes == key
+        ));
+        // SAFETY: the attestation holds bytes copied from `reply`.
+        let (_, freed) = unsafe {
+            freed_by(|| {
+                attestation.zeroize();
+                drop(attestation);
+            })
+        };
+        assert!(!holds(&freed, &key));
+    }
+}
+
+/// Every `makeCredential` extension that carries a secret is wiped in place.
+#[test]
+fn test_zeroize_wipes_every_make_credential_extension() {
+    let secret = pattern(0x90, 32);
+    for mut extension in [
+        Mext::CredBlob((Some(secret.clone()), None)),
+        Mext::LargeBlobKey((None, Some(secret.clone()))),
+    ] {
+        // SAFETY: the extension holds a copy of `secret`.
+        let (_, freed) = unsafe {
+            freed_by(|| {
+                extension.zeroize();
+                drop(extension);
+            })
+        };
+        assert!(!holds(&freed, &secret));
+    }
+}
+
+/// Enumerating credentials that carry a `largeBlobKey`, then wiping them; and an
+/// enumeration that ends early: on a refused count, a failed read or a bad reply.
+#[test]
+fn test_credential_management_wipes_large_blob_key() {
+    let key = pattern(0x90, 32);
+    let reply = |total: i32| {
+        cbor(vec![
+            (9.to_value(), total.to_value()),
+            (11.to_value(), key.to_value()),
+        ])
+    };
+    let bad = cbor(vec![
+        (11.to_value(), key.to_value()),
+        (4.to_value(), 1.to_value()), // rpIDHash is not a byte string
+    ]);
+    for (first, later, read) in [
+        (reply(3), vec![reply(0), reply(0)], Some(3)),
+        (reply(3), vec![reply(0)], None),
+        (reply(3), vec![reply(0), bad], None),
+        (reply(i32::MAX), vec![], None),
+    ] {
+        let mut later = later.iter();
+        // SAFETY: the parser and the credentials hold bytes copied from the replies.
+        let (credentials, freed) = unsafe {
+            freed_by(|| {
+                let first = credential_management_response::parse_cbor(&first).unwrap();
+                collect_credentials(first, || {
+                    let reply = later.next().ok_or_else(|| anyhow::anyhow!("read error"))?;
+                    credential_management_response::parse_cbor(reply)
+                })
+                .ok()
+            })
+        };
+        assert!(!holds(&freed, &key));
+        assert_eq!(credentials.as_ref().map(Vec::len), read);
+        assert!(credentials
+            .iter()
+            .flatten()
+            .all(|c| c.large_blob_key == key));
+        // SAFETY: the credentials hold bytes copied from the replies.
+        let (_, freed) = unsafe { freed_by(|| drop(credentials.map(Zeroizing::new))) };
+        assert!(!holds(&freed, &key));
     }
 }

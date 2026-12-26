@@ -5,6 +5,7 @@ use crate::fidokey::pin::{
 use crate::pin_uv_auth_protocol::PinUvAuthSharedSecret;
 use crate::FidoKeyHid;
 use anyhow::Result;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Default, Clone)]
 pub struct HmacExt {
@@ -29,11 +30,7 @@ impl HmacExt {
         let shared_secret =
             PinUvAuthSharedSecret::new(device.pin_protocol_version, &key_agreement)?;
 
-        let mut salt = salt1.to_vec();
-        if let Some(s) = salt2 {
-            // println!("second salt");
-            salt.extend_from_slice(s);
-        }
+        let salt = join_salts(salt1, salt2);
 
         // saltEnc
         //  Encryption of the one or two salts (called salt1 (32 bytes)
@@ -55,4 +52,15 @@ impl HmacExt {
 
         Ok(())
     }
+}
+
+/// salt1, or salt1 || salt2. The buffer never grows: a growing one would leave
+/// salt1 behind in the block it moved out of.
+pub(crate) fn join_salts(salt1: &[u8; 32], salt2: Option<&[u8; 32]>) -> Zeroizing<Vec<u8>> {
+    let mut salt = Zeroizing::new(Vec::with_capacity(64));
+    salt.extend_from_slice(salt1);
+    if let Some(salt2) = salt2 {
+        salt.extend_from_slice(salt2);
+    }
+    salt
 }

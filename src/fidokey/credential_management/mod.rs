@@ -7,6 +7,7 @@ use crate::{
     public_key_credential_user_entity::PublicKeyCredentialUserEntity, util,
 };
 use anyhow::{anyhow, Result};
+use zeroize::Zeroizing;
 use {
     credential_management_command::SubCommand,
     credential_management_params::{Credential, CredentialManagementData, CredentialsCount, Rp},
@@ -27,7 +28,7 @@ impl FidoKeyHid {
         let mut datas: Vec<Rp> = Vec::new();
         let pin_token = self.resolve_credential_management_pin_token(pin)?;
         let data = self.credential_management_with_pin_token(
-            pin_token.clone(),
+            pin_token.as_ref(),
             SubCommand::EnumerateRPsBegin,
         )?;
 
@@ -36,7 +37,7 @@ impl FidoKeyHid {
             datas.push(Rp::new(&data));
             for _ in 0..remaining {
                 let data = self.credential_management_with_pin_token(
-                    pin_token.clone(),
+                    pin_token.as_ref(),
                     SubCommand::EnumerateRPsGetNextRp,
                 )?;
                 datas.push(Rp::new(&data));
@@ -51,24 +52,18 @@ impl FidoKeyHid {
         pin: Option<&str>,
         rpid_hash: &[u8],
     ) -> Result<Vec<credential_management_params::Credential>> {
-        let mut datas: Vec<Credential> = Vec::new();
-
         let pin_token = self.resolve_credential_management_pin_token(pin)?;
         let data = self.credential_management_with_pin_token(
-            pin_token.clone(),
+            pin_token.as_ref(),
             SubCommand::EnumerateCredentialsBegin(rpid_hash.to_vec()),
         )?;
 
-        let remaining = remaining_items("totalCredentials", data.total_credentials)?;
-        datas.push(Credential::new(&data));
-        for _ in 0..remaining {
-            let data = self.credential_management_with_pin_token(
-                pin_token.clone(),
+        collect_credentials(data, || {
+            self.credential_management_with_pin_token(
+                pin_token.as_ref(),
                 SubCommand::EnumerateCredentialsGetNextCredential(rpid_hash.to_vec()),
-            )?;
-            datas.push(Credential::new(&data));
-        }
-        Ok(datas)
+            )
+        })
     }
 
     /// CredentialManagement - deleteCredential (CTAP 2.1-PRE)
@@ -98,7 +93,7 @@ impl FidoKeyHid {
         sub_command: SubCommand,
     ) -> Result<CredentialManagementData> {
         let pin_token = self.resolve_credential_management_pin_token(pin)?;
-        self.credential_management_with_pin_token(pin_token, sub_command)
+        self.credential_management_with_pin_token(pin_token.as_ref(), sub_command)
     }
 
     /// Obtain pinUvAuthToken for CredentialManagement once. Used so stateful CM subcommands
@@ -124,7 +119,7 @@ impl FidoKeyHid {
 
     fn credential_management_with_pin_token(
         &self,
-        pin_token: Option<PinToken>,
+        pin_token: Option<&PinToken>,
         sub_command: SubCommand,
     ) -> Result<CredentialManagementData> {
         let send_payload = credential_management_command::create_payload(
@@ -146,6 +141,20 @@ impl FidoKeyHid {
 
         credential_management_response::parse_cbor(&response_cbor)
     }
+}
+
+/// The credential in `first` and those that follow it, each asked for with `next`.
+/// All are wiped if the count is refused or a later one fails.
+pub(crate) fn collect_credentials(
+    first: CredentialManagementData,
+    mut next: impl FnMut() -> Result<CredentialManagementData>,
+) -> Result<Vec<Credential>> {
+    let remaining = remaining_items("totalCredentials", first.total_credentials)?;
+    let mut credentials = Zeroizing::new(vec![Credential::new(&first)]);
+    for _ in 0..remaining {
+        credentials.push(Credential::new(&next()?));
+    }
+    Ok(std::mem::take(&mut *credentials))
 }
 
 /// How many items to ask for after the first. `total` comes from the authenticator

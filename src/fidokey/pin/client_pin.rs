@@ -8,6 +8,7 @@ use crate::encrypt::cose;
 use crate::pin_uv_auth_protocol::{compute_pin_uv_auth_param, PinUvAuthSharedSecret};
 use crate::pintoken::PinToken;
 use anyhow::{anyhow, Result};
+use zeroize::Zeroizing;
 
 impl FidoKeyHid {
     pub fn get_authenticator_key_agreement(&self) -> Result<cose::CoseKey> {
@@ -183,7 +184,7 @@ fn check_pin_length(pin: &str) -> Result<()> {
     Ok(())
 }
 
-fn padding_pin_64(pin: &str) -> Result<Vec<u8>> {
+pub(crate) fn padding_pin_64(pin: &str) -> Result<Zeroizing<Vec<u8>>> {
     // 5.5.5. Setting a New PIN
     // 5.5.6. Changing existing PIN
     // During encryption,
@@ -193,7 +194,7 @@ fn padding_pin_64(pin: &str) -> Result<Vec<u8>> {
 
     check_pin_length(pin)?;
 
-    let mut bpin64: Vec<u8> = vec![0; 64];
+    let mut bpin64 = Zeroizing::new(vec![0; 64]);
     bpin64[..pin.len()].copy_from_slice(pin.as_bytes());
 
     Ok(bpin64)
