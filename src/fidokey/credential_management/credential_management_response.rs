@@ -10,8 +10,8 @@ pub(crate) fn parse_cbor(
     bytes: &[u8],
 ) -> Result<credential_management_params::CredentialManagementData> {
     let mut data = credential_management_params::CredentialManagementData::default();
-    let maps = util_ciborium::cbor_bytes_to_map(bytes)?;
-    for (key, val) in &maps {
+    let maps = util_ciborium::WipedMap::parse(bytes)?;
+    for (key, val) in maps.iter() {
         if util_ciborium::is_integer(key) {
             match util_ciborium::integer_to_i64(key)? {
                 0x01 => {

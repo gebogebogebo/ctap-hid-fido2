@@ -1,4 +1,4 @@
-mod client_pin;
+pub(crate) mod client_pin;
 mod client_pin_command;
 mod client_pin_response;
 use super::FidoKeyHid;

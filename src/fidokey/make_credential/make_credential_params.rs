@@ -7,6 +7,7 @@ use crate::public_key_credential_user_entity::PublicKeyCredentialUserEntity;
 use crate::str_buf::StrBuf;
 use std::fmt;
 use strum_macros::{AsRefStr, Display};
+use zeroize::Zeroize;
 
 /// Attestation Object
 /// [https://www.w3.org/TR/webauthn/#sctn-attestation](https://www.w3.org/TR/webauthn/#sctn-attestation)
@@ -25,6 +26,15 @@ pub struct Attestation {
     pub attstmt_alg: i32,
     pub attstmt_sig: Vec<u8>,
     pub attstmt_x5c: Vec<Vec<u8>>,
+}
+
+/// Wipes the secrets in `extensions`.
+impl Zeroize for Attestation {
+    fn zeroize(&mut self) {
+        for extension in &mut self.extensions {
+            extension.zeroize();
+        }
+    }
 }
 
 impl fmt::Display for Attestation {
@@ -61,6 +71,18 @@ pub enum Extension {
     LargeBlobKey((Option<bool>, Option<Vec<u8>>)),
     #[strum(serialize = "minPinLength")]
     MinPinLength((Option<bool>, Option<u8>)),
+}
+
+/// Wipes the secret an extension carries, if any.
+impl Zeroize for Extension {
+    fn zeroize(&mut self) {
+        match self {
+            Extension::CredBlob((Some(bytes), _)) | Extension::LargeBlobKey((_, Some(bytes))) => {
+                bytes.zeroize()
+            }
+            _ => (),
+        }
+    }
 }
 
 #[derive(Debug, Copy, Clone, Default)]
