@@ -24,7 +24,6 @@ aes = { version = "0.9.3", features = ["zeroize"] }
 anyhow = "1.0.104"
 aws-lc-rs = { version = "1.19.0", optional = true }
 base64 = "0.23.1"
-byteorder = "1.5.0"
 cbc = { version = "0.2.1", features = ["zeroize"] }
 hex = "0.4.3"
 num = "0.4.3"

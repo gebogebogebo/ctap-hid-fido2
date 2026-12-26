@@ -189,8 +189,11 @@ fn get_data(status: (u8, u16, u8), payload: &[u8]) -> Result<Zeroizing<Vec<u8>>>
     Ok(Zeroizing::new(data.to_vec()))
 }
 
-fn ctaphid_cbor_responce_get_payload_1(packet: &[u8]) -> &[u8] {
-    &packet[7..64]
+/// The packet is empty when no CBOR or MSG response was received.
+fn ctaphid_cbor_responce_get_payload_1(packet: &[u8]) -> Result<&[u8]> {
+    packet
+        .get(7..64)
+        .ok_or_else(|| anyhow!("no valid response packet"))
 }
 
 fn ctaphid_cbor_responce_get_payload_2(packet: &[u8]) -> &[u8] {
@@ -207,7 +210,7 @@ pub(crate) fn read_response(
 ) -> Result<Zeroizing<Vec<u8>>> {
     let payload_size = usize::from(st.1);
     let mut payload = Zeroizing::new(Vec::with_capacity(payload_size + PACKET_SIZE));
-    payload.extend_from_slice(ctaphid_cbor_responce_get_payload_1(packet_1st));
+    payload.extend_from_slice(ctaphid_cbor_responce_get_payload_1(packet_1st)?);
 
     // Is Exists Next Packet?
     for _ in 1..=100 {
@@ -661,6 +664,18 @@ mod tests {
         assert!(get_data((CTAPHID_CBOR, 5957, 0x00), &payload).is_ok());
         assert!(get_data((CTAPHID_CBOR, 5958, 0x00), &payload).is_err());
         assert!(get_data((CTAPHID_CBOR, 0xffff, 0x00), &payload).is_err());
+    }
+
+    #[test]
+    fn test_read_response_without_first_packet_is_error() {
+        // An unexpected command whose status byte is 0 is not a status error, and
+        // leaves the first packet empty.
+        for command in [CTAPHID_WINK, CTAPHID_ERROR, CTAPHID_KEEPALIVE] {
+            let status = get_responce_status(&init_frame(command, 1)).unwrap();
+            assert!(!is_responce_error(status));
+            let read = || panic!("must not read");
+            assert!(read_response(status, &[], read).is_err());
+        }
     }
 
     #[test]

@@ -1,12 +1,10 @@
 use super::get_assertion_params;
 use super::get_assertion_params::Extension;
-use crate::auth_data::Flags;
+use crate::auth_data::{take, take_array, Flags};
 use crate::pin_uv_auth_protocol::PinUvAuthSharedSecret;
 use crate::public_key_credential_user_entity::PublicKeyCredentialUserEntity;
 use crate::util_ciborium;
 use anyhow::Result;
-use byteorder::{BigEndian, ReadBytesExt};
-use std::io::Cursor;
 use zeroize::Zeroizing;
 
 fn parse_cbor_authdata(
@@ -17,36 +15,23 @@ fn parse_cbor_authdata(
     // copy
     ass.auth_data = authdata.to_vec();
 
-    let mut index = 0;
-
-    let clo_vec = |idx: usize, x: usize| (authdata[idx..idx + x].to_vec(), idx + x);
+    let mut rest = authdata;
 
     // rpIdHash	(32)
-    let ret = clo_vec(index, 32);
-    ass.rpid_hash = ret.0;
-    index = ret.1;
+    ass.rpid_hash = take(&mut rest, 32)?.to_vec();
 
     // flags(1)
-    let byte = authdata[index];
-    ass.flags = Flags::parse(byte).unwrap();
-    index += 1;
+    let [flags] = take_array(&mut rest)?;
+    ass.flags = Flags::parse(flags)?;
 
     // signCount(4)
-    let clo = |idx: usize, x: usize| {
-        let mut rdr = Cursor::new(authdata[idx..idx + x].to_vec());
-        (rdr.read_u32::<BigEndian>().unwrap(), idx + x)
-    };
-    let ret = clo(index, 4);
-    ass.sign_count = ret.0;
-    index = ret.1;
+    ass.sign_count = u32::from_be_bytes(take_array(&mut rest)?);
 
     // Attested credential data included (AT)
     // https://www.w3.org/TR/webauthn-3/#sctn-authenticator-data
     // For assertion signatures, the AT flag MUST NOT be set and the attestedCredentialData MUST NOT be included.
-    let slice = &authdata[index..];
-
     if ass.flags.extension_data_included {
-        let maps = util_ciborium::WipedMap::parse(slice)?;
+        let maps = util_ciborium::WipedMap::parse(rest)?;
         for (key, val) in maps.iter() {
             if util_ciborium::is_text(key) {
                 let member = util_ciborium::cbor_value_to_str(key)?;
@@ -134,4 +119,33 @@ pub fn parse_cbor(
         }
     }
     Ok(std::mem::take(&mut *ass))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::util_ciborium::ToValue;
+
+    fn parse(auth_data: &[u8]) -> Result<get_assertion_params::Assertion> {
+        let mut reply = Vec::new();
+        let map = vec![(2.to_value(), auth_data.to_vec().to_value())];
+        ciborium::ser::into_writer(&map.to_value(), &mut reply)?;
+        parse_cbor(&reply, None)
+    }
+
+    #[test]
+    fn test_short_auth_data_is_error() {
+        // rpIdHash(32) flags(1) signCount(4)
+        let mut auth_data = vec![0x11; 32];
+        auth_data.extend([0x01, 0, 0, 1, 2]);
+
+        for len in 0..auth_data.len() {
+            assert!(parse(&auth_data[..len]).is_err(), "len={}", len);
+        }
+
+        let assertion = parse(&auth_data).unwrap();
+        assert_eq!(assertion.rpid_hash, [0x11; 32]);
+        assert!(assertion.flags.user_present_result);
+        assert_eq!(assertion.sign_count, 0x0102);
+    }
 }
