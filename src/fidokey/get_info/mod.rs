@@ -85,8 +85,9 @@ impl FidoKeyHid {
         // CTAP1_INS.Version = 3
         match ctaphid::send_apdu(self, 0, 3, 0, 0, &_data) {
             Ok(result) => {
-                let version: String = String::from_utf8(result).unwrap();
-                Ok(version)
+                // The authenticator controls these bytes, so they may not be UTF-8.
+                String::from_utf8(result.to_vec())
+                    .map_err(|_| anyhow!("U2F version is not valid UTF-8"))
             }
             Err(error) => Err(anyhow!(error)),
         }

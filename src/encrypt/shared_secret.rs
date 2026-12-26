@@ -1,11 +1,13 @@
 use crate::crypto::{agreement, digest, rand};
 use crate::{encrypt::cose::CoseKey, encrypt::enc_aes256_cbc, encrypt::p256, pintoken::PinToken};
 use anyhow::{Error, Result};
+use zeroize::Zeroizing;
 
 #[derive(Debug, Default, Clone)]
 pub struct SharedSecret {
     pub public_key: CoseKey,
-    pub secret: [u8; 32],
+    /// Boxed, so that moving the struct leaves no copy behind; wiped when dropped.
+    pub secret: Box<Zeroizing<[u8; 32]>>,
 }
 
 impl SharedSecret {
@@ -29,7 +31,7 @@ impl SharedSecret {
 
         let mut res = SharedSecret {
             public_key: p256::P256Key::from_bytes(my_public_key.as_ref())?.to_cose(),
-            secret: [0; 32],
+            secret: Box::default(),
         };
         res.secret.copy_from_slice(shared_secret.as_ref());
 
@@ -57,7 +59,7 @@ impl SharedSecret {
 
     /// 6.5.6. PIN/UV Auth Protocol One: decrypt(key, demCiphertext) → plaintext
     /// AES-256-CBC(key, IV=0, demCiphertext), no padding.
-    pub fn decrypt(&self, dem_cipher_text: &[u8]) -> Result<Vec<u8>> {
+    pub fn decrypt(&self, dem_cipher_text: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
         enc_aes256_cbc::decrypt_message(&self.secret, dem_cipher_text)
     }
 }

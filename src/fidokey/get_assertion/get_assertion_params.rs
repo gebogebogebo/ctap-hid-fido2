@@ -5,6 +5,7 @@ use crate::str_buf::StrBuf;
 use std::convert::TryFrom;
 use std::fmt;
 use strum_macros::AsRefStr;
+use zeroize::Zeroize;
 
 /// Assertion Object
 #[derive(Debug, Default, Clone)]
@@ -20,6 +21,17 @@ pub struct Assertion {
     // row - audh_data
     pub auth_data: Vec<u8>,
     pub user_selected: bool,
+}
+
+/// Wipes the raw `auth_data`, which holds the encrypted `hmac-secret` output, and
+/// the secrets in `extensions`.
+impl Zeroize for Assertion {
+    fn zeroize(&mut self) {
+        self.auth_data.zeroize();
+        for extension in &mut self.extensions {
+            extension.zeroize();
+        }
+    }
 }
 
 impl fmt::Display for Assertion {
@@ -55,6 +67,23 @@ pub enum Extension {
     LargeBlobKey((Option<bool>, Option<Vec<u8>>)),
     #[strum(serialize = "credBlob")]
     CredBlob((Option<bool>, Option<Vec<u8>>)),
+}
+
+/// Wipes the secret an extension carries, if any.
+impl Zeroize for Extension {
+    fn zeroize(&mut self) {
+        match self {
+            Extension::HmacSecret(Some(output)) => output.zeroize(),
+            Extension::HmacSecret2(Some((output1, output2))) => {
+                output1.zeroize();
+                output2.zeroize();
+            }
+            Extension::LargeBlobKey((_, Some(bytes))) | Extension::CredBlob((_, Some(bytes))) => {
+                bytes.zeroize()
+            }
+            _ => (),
+        }
+    }
 }
 
 impl Extension {

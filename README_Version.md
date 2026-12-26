@@ -1,4 +1,28 @@
 ## Version
+### Ver 3.7.0
+- **Compatibility notes.** `cargo update` picks up this release from any 3.x requirement. The following code needs a change to compile:
+  - Code that builds a `Credential` with a struct literal: it has the new field `large_blob_key`.
+  - Code that calls the payload functions directly: `large_blobs_command::create_payload` is replaced by `create_payload_get` / `create_payload_set`, and `get_assertion_command::create_payload` borrows its `hmac_ext` argument.
+- `{:?}` on a `Credential` now prints `large_blob_key`, which is a secret. Do not write it to logs.
+- Addressed [pull request #150](https://github.com/gebogebogebo/ctap-hid-fido2/pull/150).
+  - `get_large_blob()` reads the whole large-blob array in fragments. It used to read only the first 1024 bytes.
+  - `write_large_blob()` writes in fragments, and returns an error before writing anything if the data does not fit in the authenticator.
+  - Added `LargeBlobData::is_hash_valid()`, which tells whether the stored data is intact.
+  - Added `large_blob_key` to `Credential`, so credential management returns the largeBlobKey.
+- Addressed [pull request #152](https://github.com/gebogebogebo/ctap-hid-fido2/pull/152). Thanks to [@ice-zeus](https://github.com/ice-zeus).
+  - The decrypted `hmac-secret` output, the shared secrets, the HID packets read and the parsed responses that hold secrets are wiped from the library's heap buffers after use.
+  - `Assertion` and its `Extension` implement `Zeroize`, so an application can wipe the secrets it receives.
+  - An invalid `numberOfCredentials` from the authenticator is now an error.
+- Addressed [issue #153](https://github.com/gebogebogebo/ctap-hid-fido2/issues/153).
+  - The PIN, PIN token, largeBlobKey and `hmac-secret` salts are also wiped from the library's heap buffers after use.
+  - `Attestation`, its `Extension` and `Credential` implement `Zeroize`.
+- Addressed [issue #154](https://github.com/gebogebogebo/ctap-hid-fido2/issues/154). The following cases used to panic or loop for a very long time and now return `Err`:
+  - A truncated authData, a credential ID length larger than the data, or a missing response packet.
+  - A PIN longer than 63 bytes. It is refused before anything is sent to the authenticator.
+  - A credential or RP count above 1024.
+- `get_info_u2f()` returns `Err` instead of panicking when the U2F version is not valid UTF-8.
+- Dependencies: added `zeroize` and removed `byteorder`.
+
 ### Ver 3.6.1
 - Addressed [issue #147](https://github.com/gebogebogebo/ctap-hid-fido2/issues/147).
 - Addressed [pull request #148](https://github.com/gebogebogebo/ctap-hid-fido2/pull/148).

@@ -1,12 +1,13 @@
 pub mod credential_management_command;
 pub mod credential_management_params;
 pub mod credential_management_response;
-use super::{pin::Permission::CredentialManagement, FidoKeyHid};
+use super::{common::MAX_CREDENTIAL_COUNT, pin::Permission::CredentialManagement, FidoKeyHid};
 use crate::{
     ctaphid, pintoken::PinToken, public_key_credential_descriptor::PublicKeyCredentialDescriptor,
     public_key_credential_user_entity::PublicKeyCredentialUserEntity, util,
 };
-use anyhow::Result;
+use anyhow::{anyhow, Result};
+use zeroize::Zeroizing;
 use {
     credential_management_command::SubCommand,
     credential_management_params::{Credential, CredentialManagementData, CredentialsCount, Rp},
@@ -27,16 +28,16 @@ impl FidoKeyHid {
         let mut datas: Vec<Rp> = Vec::new();
         let pin_token = self.resolve_credential_management_pin_token(pin)?;
         let data = self.credential_management_with_pin_token(
-            pin_token.clone(),
+            pin_token.as_ref(),
             SubCommand::EnumerateRPsBegin,
         )?;
 
+        let remaining = remaining_items("totalRPs", data.total_rps)?;
         if data.total_rps > 0 {
             datas.push(Rp::new(&data));
-            let roop_n = data.total_rps - 1;
-            for _ in 0..roop_n {
+            for _ in 0..remaining {
                 let data = self.credential_management_with_pin_token(
-                    pin_token.clone(),
+                    pin_token.as_ref(),
                     SubCommand::EnumerateRPsGetNextRp,
                 )?;
                 datas.push(Rp::new(&data));
@@ -51,26 +52,18 @@ impl FidoKeyHid {
         pin: Option<&str>,
         rpid_hash: &[u8],
     ) -> Result<Vec<credential_management_params::Credential>> {
-        let mut datas: Vec<Credential> = Vec::new();
-
         let pin_token = self.resolve_credential_management_pin_token(pin)?;
         let data = self.credential_management_with_pin_token(
-            pin_token.clone(),
+            pin_token.as_ref(),
             SubCommand::EnumerateCredentialsBegin(rpid_hash.to_vec()),
         )?;
 
-        datas.push(Credential::new(&data));
-        if data.total_credentials > 0 {
-            let roop_n = data.total_credentials - 1;
-            for _ in 0..roop_n {
-                let data = self.credential_management_with_pin_token(
-                    pin_token.clone(),
-                    SubCommand::EnumerateCredentialsGetNextCredential(rpid_hash.to_vec()),
-                )?;
-                datas.push(Credential::new(&data));
-            }
-        }
-        Ok(datas)
+        collect_credentials(data, || {
+            self.credential_management_with_pin_token(
+                pin_token.as_ref(),
+                SubCommand::EnumerateCredentialsGetNextCredential(rpid_hash.to_vec()),
+            )
+        })
     }
 
     /// CredentialManagement - deleteCredential (CTAP 2.1-PRE)
@@ -100,7 +93,7 @@ impl FidoKeyHid {
         sub_command: SubCommand,
     ) -> Result<CredentialManagementData> {
         let pin_token = self.resolve_credential_management_pin_token(pin)?;
-        self.credential_management_with_pin_token(pin_token, sub_command)
+        self.credential_management_with_pin_token(pin_token.as_ref(), sub_command)
     }
 
     /// Obtain pinUvAuthToken for CredentialManagement once. Used so stateful CM subcommands
@@ -126,7 +119,7 @@ impl FidoKeyHid {
 
     fn credential_management_with_pin_token(
         &self,
-        pin_token: Option<PinToken>,
+        pin_token: Option<&PinToken>,
         sub_command: SubCommand,
     ) -> Result<CredentialManagementData> {
         let send_payload = credential_management_command::create_payload(
@@ -147,5 +140,44 @@ impl FidoKeyHid {
         }
 
         credential_management_response::parse_cbor(&response_cbor)
+    }
+}
+
+/// The credential in `first` and those that follow it, each asked for with `next`.
+/// All are wiped if the count is refused or a later one fails.
+pub(crate) fn collect_credentials(
+    first: CredentialManagementData,
+    mut next: impl FnMut() -> Result<CredentialManagementData>,
+) -> Result<Vec<Credential>> {
+    let remaining = remaining_items("totalCredentials", first.total_credentials)?;
+    let mut credentials = Zeroizing::new(vec![Credential::new(&first)]);
+    for _ in 0..remaining {
+        credentials.push(Credential::new(&next()?));
+    }
+    Ok(std::mem::take(&mut *credentials))
+}
+
+/// How many items to ask for after the first. `total` comes from the authenticator
+/// (0 when absent), so one above [`MAX_CREDENTIAL_COUNT`] is refused instead of
+/// looped over.
+fn remaining_items(name: &str, total: u32) -> Result<usize> {
+    match usize::try_from(total) {
+        Ok(count) if count <= MAX_CREDENTIAL_COUNT => Ok(count.saturating_sub(1)),
+        _ => Err(anyhow!("invalid {}: {}", name, total)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remaining_items;
+
+    #[test]
+    fn test_remaining_items() {
+        for (total, left) in [(0, 0), (1, 0), (2, 1), (1024, 1023)] {
+            assert_eq!(remaining_items("totalRPs", total).unwrap(), left);
+        }
+        for total in [1025, u32::MAX] {
+            assert!(remaining_items("totalRPs", total).is_err());
+        }
     }
 }

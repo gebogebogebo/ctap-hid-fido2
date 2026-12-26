@@ -28,6 +28,8 @@ pub mod str_buf;
 pub mod util;
 pub mod util_ciborium;
 pub mod verifier;
+#[cfg(test)]
+mod wipe_tests;
 
 use anyhow::{anyhow, Result};
 

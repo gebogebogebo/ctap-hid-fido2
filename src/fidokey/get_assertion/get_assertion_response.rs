@@ -1,52 +1,38 @@
 use super::get_assertion_params;
 use super::get_assertion_params::Extension;
-use crate::auth_data::Flags;
+use crate::auth_data::{take, take_array, Flags};
 use crate::pin_uv_auth_protocol::PinUvAuthSharedSecret;
 use crate::public_key_credential_user_entity::PublicKeyCredentialUserEntity;
 use crate::util_ciborium;
 use anyhow::Result;
-use byteorder::{BigEndian, ReadBytesExt};
-use std::io::Cursor;
+use zeroize::Zeroizing;
 
 fn parse_cbor_authdata(
-    authdata: Vec<u8>,
+    authdata: &[u8],
     ass: &mut get_assertion_params::Assertion,
     shared_secret: Option<&PinUvAuthSharedSecret>,
 ) -> Result<()> {
     // copy
     ass.auth_data = authdata.to_vec();
 
-    let mut index = 0;
-
-    let clo_vec = |idx: usize, x: usize| (authdata[idx..idx + x].to_vec(), idx + x);
+    let mut rest = authdata;
 
     // rpIdHash	(32)
-    let ret = clo_vec(index, 32);
-    ass.rpid_hash = ret.0;
-    index = ret.1;
+    ass.rpid_hash = take(&mut rest, 32)?.to_vec();
 
     // flags(1)
-    let byte = authdata[index];
-    ass.flags = Flags::parse(byte).unwrap();
-    index += 1;
+    let [flags] = take_array(&mut rest)?;
+    ass.flags = Flags::parse(flags)?;
 
     // signCount(4)
-    let clo = |idx: usize, x: usize| {
-        let mut rdr = Cursor::new(authdata[idx..idx + x].to_vec());
-        (rdr.read_u32::<BigEndian>().unwrap(), idx + x)
-    };
-    let ret = clo(index, 4);
-    ass.sign_count = ret.0;
-    index = ret.1;
+    ass.sign_count = u32::from_be_bytes(take_array(&mut rest)?);
 
     // Attested credential data included (AT)
     // https://www.w3.org/TR/webauthn-3/#sctn-authenticator-data
     // For assertion signatures, the AT flag MUST NOT be set and the attestedCredentialData MUST NOT be included.
-    let slice = authdata[index..authdata.len()].to_vec();
-
     if ass.flags.extension_data_included {
-        let maps = util_ciborium::cbor_bytes_to_map(&slice)?;
-        for (key, val) in &maps {
+        let maps = util_ciborium::WipedMap::parse(rest)?;
+        for (key, val) in maps.iter() {
             if util_ciborium::is_text(key) {
                 let member = util_ciborium::cbor_value_to_str(key)?;
                 if member == Extension::HmacSecret(None).to_string() {
@@ -60,23 +46,25 @@ fn parse_cbor_authdata(
 
                     // The hmac-secret is created in Authenticator as follows.
                     // > One salt case: "hmac-secret": encrypt(shared secret, output1)
-                    let hmac_secret = util_ciborium::cbor_value_to_vec_u8(val)?;
+                    let hmac_secret = util_ciborium::cbor_value_as_bytes(val)?;
 
                     // decrypt hmac_secret -> output1
-                    let output1 = shared_secret.as_ref().unwrap().decrypt(&hmac_secret)?;
+                    let output1 = shared_secret.as_ref().unwrap().decrypt(hmac_secret)?;
 
                     if output1.len() == 32 {
-                        let mut hmac_secret_0 = [0u8; 32];
+                        let mut hmac_secret_0 = Zeroizing::new([0u8; 32]);
                         hmac_secret_0.copy_from_slice(&output1[0..32]);
                         ass.extensions
-                            .push(Extension::HmacSecret(Some(hmac_secret_0)));
+                            .push(Extension::HmacSecret(Some(*hmac_secret_0)));
                     } else if output1.len() == 64 {
-                        let mut hmac_secret_0 = [0u8; 32];
-                        let mut hmac_secret_1 = [0u8; 32];
+                        let mut hmac_secret_0 = Zeroizing::new([0u8; 32]);
+                        let mut hmac_secret_1 = Zeroizing::new([0u8; 32]);
                         hmac_secret_0.copy_from_slice(&output1[0..32]);
                         hmac_secret_1.copy_from_slice(&output1[32..64]);
-                        ass.extensions
-                            .push(Extension::HmacSecret2(Some((hmac_secret_0, hmac_secret_1))));
+                        ass.extensions.push(Extension::HmacSecret2(Some((
+                            *hmac_secret_0,
+                            *hmac_secret_1,
+                        ))));
                     }
 
                     // The output1 is created in Authenticator as follows.
@@ -99,15 +87,16 @@ pub fn parse_cbor(
     bytes: &[u8],
     shared_secret: Option<PinUvAuthSharedSecret>,
 ) -> Result<get_assertion_params::Assertion> {
-    let mut ass = get_assertion_params::Assertion::default();
-    let maps = util_ciborium::cbor_bytes_to_map(bytes)?;
-    for (key, val) in &maps {
+    // Wiped if a later field of the reply is refused.
+    let mut ass = Zeroizing::new(get_assertion_params::Assertion::default());
+    let maps = util_ciborium::WipedMap::parse(bytes)?;
+    for (key, val) in maps.iter() {
         if util_ciborium::is_integer(key) {
             match util_ciborium::integer_to_i64(key)? {
                 0x01 => ass.credential_id = util_ciborium::cbor_get_bytes_from_map(val, "id")?,
                 0x02 => {
                     if util_ciborium::is_bytes(val) {
-                        let xs = util_ciborium::cbor_value_to_vec_u8(val)?;
+                        let xs = util_ciborium::cbor_value_as_bytes(val)?;
                         parse_cbor_authdata(xs, &mut ass, shared_secret.as_ref())?;
                     }
                 }
@@ -129,5 +118,34 @@ pub fn parse_cbor(
             }
         }
     }
-    Ok(ass)
+    Ok(std::mem::take(&mut *ass))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::util_ciborium::ToValue;
+
+    fn parse(auth_data: &[u8]) -> Result<get_assertion_params::Assertion> {
+        let mut reply = Vec::new();
+        let map = vec![(2.to_value(), auth_data.to_vec().to_value())];
+        ciborium::ser::into_writer(&map.to_value(), &mut reply)?;
+        parse_cbor(&reply, None)
+    }
+
+    #[test]
+    fn test_short_auth_data_is_error() {
+        // rpIdHash(32) flags(1) signCount(4)
+        let mut auth_data = vec![0x11; 32];
+        auth_data.extend([0x01, 0, 0, 1, 2]);
+
+        for len in 0..auth_data.len() {
+            assert!(parse(&auth_data[..len]).is_err(), "len={}", len);
+        }
+
+        let assertion = parse(&auth_data).unwrap();
+        assert_eq!(assertion.rpid_hash, [0x11; 32]);
+        assert!(assertion.flags.user_present_result);
+        assert_eq!(assertion.sign_count, 0x0102);
+    }
 }

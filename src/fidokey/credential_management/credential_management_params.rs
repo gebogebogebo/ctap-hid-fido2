@@ -4,6 +4,7 @@ use crate::public_key_credential_rp_entity::PublicKeyCredentialRpEntity;
 use crate::public_key_credential_user_entity::PublicKeyCredentialUserEntity;
 use crate::str_buf::StrBuf;
 use std::fmt;
+use zeroize::Zeroize;
 
 #[derive(Debug, Default, Clone)]
 pub(crate) struct CredentialManagementData {
@@ -18,6 +19,13 @@ pub(crate) struct CredentialManagementData {
     pub total_credentials: u32,
     pub cred_protect: u32,
     pub large_blob_key: Vec<u8>,
+}
+
+/// `Credential::new` copies the key, so the original is wiped here.
+impl Drop for CredentialManagementData {
+    fn drop(&mut self) {
+        self.large_blob_key.zeroize();
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -102,6 +110,8 @@ pub struct Credential {
     pub public_key_credential_descriptor: PublicKeyCredentialDescriptor,
     pub public_key: PublicKey,
     pub cred_protect: CredentialProtectionPolicy,
+    /// largeBlobKey of the credential. Empty when it has none.
+    pub large_blob_key: Vec<u8>,
 }
 impl Credential {
     pub(crate) fn new(d: &CredentialManagementData) -> Credential {
@@ -110,9 +120,18 @@ impl Credential {
             public_key_credential_descriptor: d.public_key_credential_descriptor.clone(),
             public_key: d.public_key.clone(),
             cred_protect: d.cred_protect.into(),
+            large_blob_key: d.large_blob_key.clone(),
         }
     }
 }
+
+/// Wipes the `large_blob_key`.
+impl Zeroize for Credential {
+    fn zeroize(&mut self) {
+        self.large_blob_key.zeroize();
+    }
+}
+
 impl fmt::Display for Credential {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut strbuf = StrBuf::new(35);
