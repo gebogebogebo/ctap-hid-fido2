@@ -21,6 +21,9 @@
   - A truncated authData, a credential ID length larger than the data, or a missing response packet.
   - A PIN longer than 63 bytes. It is refused before anything is sent to the authenticator.
   - A credential or RP count above 1024.
+- Addressed [issue #157](https://github.com/gebogebogebo/ctap-hid-fido2/issues/157).
+  - `get_assertion_with_extensions()` no longer leaves an unwiped copy of the `hmac-secret` salts behind.
+  - `GetAssertionArgs` implements `Zeroize`, so an application that builds it can wipe the salts in it.
 - `get_info_u2f()` returns `Err` instead of panicking when the U2F version is not valid UTF-8.
 - Dependencies: added `zeroize` and removed `byteorder`.
 
