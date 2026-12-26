@@ -1,5 +1,6 @@
 use aes::cipher::{block_padding::NoPadding, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use anyhow::{anyhow, Result};
+use zeroize::Zeroizing;
 
 // AES256-CBC(key,IV=0,message)
 type Aes256CbcEnc = cbc::Encryptor<aes::Aes256>;
@@ -59,24 +60,31 @@ fn check_ciphertext_len(message: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn decrypt_message(key: &[u8; 32], message: &[u8]) -> Result<Vec<u8>> {
+/// Decrypts in place: the returned buffer is the only copy of the plaintext made
+/// here, and it is wiped when dropped.
+pub fn decrypt_message(key: &[u8; 32], message: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     check_ciphertext_len(message)?;
 
-    let mut buffer = message.to_vec();
+    let mut buffer = Zeroizing::new(message.to_vec());
     let zero_iv = [0u8; 16];
-    let plaintext = Aes256CbcDec::new(&(*key).into(), &zero_iv.into())
+    Aes256CbcDec::new(&(*key).into(), &zero_iv.into())
         .decrypt_padded::<NoPadding>(&mut buffer)
         .map_err(|_| anyhow!("AES-256-CBC decryption failed"))?;
-    Ok(plaintext.to_vec())
+    Ok(buffer)
 }
 
-pub fn decrypt_message_with_iv(key: &[u8], iv: &[u8], message: &[u8]) -> Result<Vec<u8>> {
+/// Decrypts in place, like [`decrypt_message`].
+pub fn decrypt_message_with_iv(
+    key: &[u8],
+    iv: &[u8],
+    message: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
     check_ciphertext_len(message)?;
 
-    let mut buffer = message.to_vec();
-    let plaintext = Aes256CbcDec::new_from_slices(key, iv)
+    let mut buffer = Zeroizing::new(message.to_vec());
+    Aes256CbcDec::new_from_slices(key, iv)
         .expect("AES-256-CBC requires a 32-byte key and 16-byte IV")
         .decrypt_padded::<NoPadding>(&mut buffer)
         .map_err(|_| anyhow!("AES-256-CBC decryption failed"))?;
-    Ok(plaintext.to_vec())
+    Ok(buffer)
 }

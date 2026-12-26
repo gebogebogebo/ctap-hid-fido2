@@ -31,7 +31,7 @@ impl Params {
 pub fn create_payload(
     params: Params,
     extensions: Option<&Vec<Extension>>,
-    hmac_ext: Option<HmacExt>,
+    hmac_ext: Option<&HmacExt>,
     pin_protocol_version: u8,
 ) -> Result<Vec<u8>> {
     // 0x01 : rpid
@@ -94,7 +94,7 @@ fn create_allow_list(credential_ids: &[Vec<u8>]) -> Value {
 
 fn create_extensions(
     extensions: Option<&Vec<Extension>>,
-    hmac_ext: Option<HmacExt>,
+    hmac_ext: Option<&HmacExt>,
 ) -> Option<Value> {
     let mut ext_val = Vec::new();
 

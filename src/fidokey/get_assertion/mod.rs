@@ -3,9 +3,10 @@ pub mod get_assertion_params;
 pub mod get_assertion_response;
 pub mod get_next_assertion_command;
 use crate::{ctaphid, hmac_ext::HmacExt, FidoKeyHid};
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use get_assertion_params::{Assertion, Extension as Gext, GetAssertionArgs};
 pub use get_assertion_params::{Extension, GetAssertionArgsBuilder};
+use zeroize::Zeroizing;
 
 impl FidoKeyHid {
     /// Create a new assertion manually specifying the args using GetAssertionArgs
@@ -40,7 +41,7 @@ impl FidoKeyHid {
         let send_payload = get_assertion_command::create_payload(
             params,
             extensions,
-            hmac_ext.clone(),
+            hmac_ext.as_ref(),
             self.pin_protocol_version,
         )?;
 
@@ -52,13 +53,7 @@ impl FidoKeyHid {
             hmac_ext.map(|ext| ext.shared_secret),
         )?;
 
-        let mut asss = vec![ass];
-        for _ in 0..(asss[0].number_of_credentials - 1) {
-            let ass = get_next_assertion(self)?;
-            asss.push(ass);
-        }
-
-        Ok(asss)
+        collect_assertions(ass, credential_ids.len(), || get_next_assertion(self))
     }
 
     /// Authentication command(with PIN , non Resident Key)
@@ -77,8 +72,8 @@ impl FidoKeyHid {
             builder = builder.pin(pin);
         }
         let args = builder.build();
-        let assertions = self.get_assertion_with_args(&args)?;
-        Ok(assertions[0].clone())
+        let mut assertions = Zeroizing::new(self.get_assertion_with_args(&args)?);
+        Ok(assertions.swap_remove(0))
     }
 
     /// Authentication command(with PIN , non Resident Key , Extension)
@@ -101,8 +96,8 @@ impl FidoKeyHid {
             builder = builder.extensions(extensions);
         }
         let args = builder.build();
-        let assertions = self.get_assertion_with_args(&args)?;
-        Ok(assertions[0].clone())
+        let mut assertions = Zeroizing::new(self.get_assertion_with_args(&args)?);
+        Ok(assertions.swap_remove(0))
     }
 
     /// Authentication command(with PIN , non Resident Key , Extension)
@@ -137,6 +132,33 @@ impl FidoKeyHid {
     }
 }
 
+/// `first` and the assertions that follow it, each asked for with `next`. All are
+/// wiped if the count is refused or a later one fails.
+pub(crate) fn collect_assertions(
+    first: Assertion,
+    allow_list: usize,
+    mut next: impl FnMut() -> Result<Assertion>,
+) -> Result<Vec<Assertion>> {
+    let mut asss = Zeroizing::new(vec![first]);
+    for _ in 0..remaining_assertions(asss[0].number_of_credentials, allow_list)? {
+        asss.push(next()?);
+    }
+    Ok(std::mem::take(&mut *asss))
+}
+
+/// How many assertions to ask for after the first. `number_of_credentials` comes
+/// from the authenticator (0 when absent), so a negative count, or one above the
+/// size of a non-empty allow list, is refused instead of looped over.
+fn remaining_assertions(number_of_credentials: i32, allow_list: usize) -> Result<usize> {
+    match usize::try_from(number_of_credentials) {
+        Ok(count) if allow_list == 0 || count <= allow_list => Ok(count.saturating_sub(1)),
+        _ => Err(anyhow!(
+            "invalid numberOfCredentials: {}",
+            number_of_credentials
+        )),
+    }
+}
+
 fn get_next_assertion(device: &FidoKeyHid) -> Result<Assertion> {
     let send_payload = get_next_assertion_command::create_payload();
     let response_cbor = ctaphid::ctaphid_cbor(device, &send_payload)?;
@@ -164,4 +186,20 @@ fn create_hmacext(device: &FidoKeyHid, extensions: Option<&Vec<Gext>>) -> Result
     }
 
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remaining_assertions;
+
+    #[test]
+    fn test_remaining_assertions() {
+        // (numberOfCredentials, allow list size, assertions left to fetch)
+        for (count, allow_list, left) in [(0, 1, 0), (1, 1, 0), (2, 2, 1), (0, 0, 0), (5, 0, 4)] {
+            assert_eq!(remaining_assertions(count, allow_list).unwrap(), left);
+        }
+        for (count, allow_list) in [(2, 1), (i32::MAX, 1), (-1, 1), (-1, 0), (i32::MIN, 0)] {
+            assert!(remaining_assertions(count, allow_list).is_err());
+        }
+    }
 }

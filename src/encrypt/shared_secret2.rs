@@ -5,32 +5,31 @@ use super::{cose::CoseKey, p256};
 
 use crate::crypto::rand::SecureRandom;
 use anyhow::{anyhow, Error, Result};
+use zeroize::Zeroizing;
 
 use crate::crypto::{agreement, digest, hkdf, rand};
 
 #[derive(Debug, Clone)]
 pub struct SharedSecret2 {
-    pub secret: [u8; 64],
+    /// Boxed, so that moving the struct leaves no copy behind; wiped when dropped.
+    pub secret: Box<Zeroizing<[u8; 64]>>,
     pub public_key: CoseKey,
 }
 
-fn kdf(z: &[u8; 32]) -> Result<[u8; 64]> {
+fn kdf(z: &[u8; 32]) -> Result<Box<Zeroizing<[u8; 64]>>> {
     let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, &[0u8; 32]);
     let prk = salt.extract(z);
 
-    let mut hmac_key = [0u8; 32];
+    // Both keys are written straight into the secret: HMAC key || AES key.
+    let mut secret = Box::new(Zeroizing::new([0u8; 64]));
+    let (hmac_key, aes_key) = secret.split_at_mut(32);
     prk.expand(&[b"CTAP2 HMAC key"], hkdf::HKDF_SHA256)
-        .and_then(|okm| okm.fill(&mut hmac_key))
+        .and_then(|okm| okm.fill(hmac_key))
         .map_err(|_| anyhow!("HKDF expand for HMAC key failed"))?;
 
-    let mut aes_key = [0u8; 32];
     prk.expand(&[b"CTAP2 AES key"], hkdf::HKDF_SHA256)
-        .and_then(|okm| okm.fill(&mut aes_key))
+        .and_then(|okm| okm.fill(aes_key))
         .map_err(|_| anyhow!("HKDF expand for AES key failed"))?;
-
-    let mut secret = [0u8; 64];
-    secret[..32].copy_from_slice(&hmac_key);
-    secret[32..].copy_from_slice(&aes_key);
 
     Ok(secret)
 }
@@ -48,15 +47,18 @@ impl SharedSecret2 {
 
         let shared_secret_bytes =
             crate::crypto::agree_ephemeral(my_private_key, &peer_public_key, |material| {
-                material.to_vec()
+                Zeroizing::new(material.to_vec())
             })
             .map_err(Error::msg)?;
 
-        let shared_secret_z: [u8; 32] = shared_secret_bytes.try_into().map_err(|v: Vec<u8>| {
-            anyhow!("ECDH P-256 shared secret must be 32 bytes, got {}", v.len())
+        let shared_secret_z = shared_secret_bytes.as_slice().try_into().map_err(|_| {
+            anyhow!(
+                "ECDH P-256 shared secret must be 32 bytes, got {}",
+                shared_secret_bytes.len()
+            )
         })?;
 
-        let secret = kdf(&shared_secret_z)?;
+        let secret = kdf(shared_secret_z)?;
 
         let public_key = p256::P256Key::from_bytes(my_public_key_bytes.as_ref())?.to_cose();
 
@@ -101,7 +103,7 @@ impl SharedSecret2 {
 
     /// 6.5.7. PIN/UV Auth Protocol Two: decrypt(key, demCiphertext) → plaintext | error
     /// https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-20210615.html#pinProto2
-    pub fn decrypt(&self, dem_cipher_text: &[u8]) -> Result<Vec<u8>> {
+    pub fn decrypt(&self, dem_cipher_text: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
         // 1. Discard the first 32 bytes of key. (This selects the AES-key portion of the shared secret.)
         let aes_key = &self.secret[32..];
 
@@ -130,6 +132,7 @@ impl SharedSecret2 {
 mod tests {
     use super::{kdf, CoseKey, SharedSecret2};
     use crate::crypto::hkdf;
+    use zeroize::Zeroizing;
 
     #[test]
     fn test_kdf_concatenation() {
@@ -152,12 +155,12 @@ mod tests {
         let mut expected_secret = [0u8; 64];
         expected_secret[..32].copy_from_slice(&hmac_key);
         expected_secret[32..].copy_from_slice(&aes_key);
-        assert_eq!(shared_secret, expected_secret);
+        assert_eq!(**shared_secret, expected_secret);
     }
 
     #[test]
     fn test_encrypt_pin_and_decrypt_token() {
-        let mut secret = [0u8; 64];
+        let mut secret = Box::new(Zeroizing::new([0u8; 64]));
         secret[32..].copy_from_slice(&[1u8; 32]); // Use a known key for the test
         let ss2 = SharedSecret2 {
             secret,
@@ -178,7 +181,7 @@ mod tests {
     #[test]
     fn test_decrypt_token_invalid_length() {
         let ss2 = SharedSecret2 {
-            secret: [0u8; 64],
+            secret: Box::new(Zeroizing::new([0u8; 64])),
 
             public_key: CoseKey::default(),
         };
@@ -191,7 +194,7 @@ mod tests {
     fn test_encrypt_decrypt_roundtrip_hmac_secret_salt() {
         // hmac-secret salts are raw 32-or-64-byte plaintext, not a PIN hash,
         // so this exercises encrypt()/decrypt() directly rather than via encrypt_pin/decrypt_token.
-        let mut secret = [0u8; 64];
+        let mut secret = Box::new(Zeroizing::new([0u8; 64]));
         secret[32..].copy_from_slice(&[7u8; 32]);
         let ss2 = SharedSecret2 {
             secret,
@@ -203,6 +206,6 @@ mod tests {
         assert_eq!(salt_enc.len(), 16 + salt.len()); // iv || ciphertext
 
         let decrypted = ss2.decrypt(&salt_enc).unwrap();
-        assert_eq!(decrypted, salt);
+        assert_eq!(*decrypted, salt);
     }
 }

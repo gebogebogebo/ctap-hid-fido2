@@ -4,6 +4,7 @@ use crate::encrypt::shared_secret::SharedSecret;
 use crate::encrypt::shared_secret2::SharedSecret2;
 use crate::pintoken::PinToken;
 use anyhow::{anyhow, Result};
+use zeroize::Zeroizing;
 
 /// The CTAP2 PIN/UV Auth Protocol negotiated with the authenticator.
 /// https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-20210615.html#pinProto
@@ -92,7 +93,7 @@ impl PinUvAuthSharedSecret {
     /// AES-key half of the shared secret, keeping only the HMAC-key half.
     fn auth_key(&self) -> &[u8] {
         match self {
-            Self::One(s) => &s.secret,
+            Self::One(s) => s.secret.as_slice(),
             Self::Two(s) => &s.secret[0..32],
         }
     }
@@ -106,7 +107,7 @@ impl PinUvAuthSharedSecret {
     }
 
     /// decrypt(key, demCiphertext) → plaintext, per the negotiated protocol version.
-    pub fn decrypt(&self, dem_cipher_text: &[u8]) -> Result<Vec<u8>> {
+    pub fn decrypt(&self, dem_cipher_text: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
         match self {
             Self::One(s) => s.decrypt(dem_cipher_text),
             Self::Two(s) => s.decrypt(dem_cipher_text),
@@ -142,13 +143,13 @@ mod pin_uv_auth_shared_secret_tests {
 
     fn one() -> PinUvAuthSharedSecret {
         PinUvAuthSharedSecret::One(SharedSecret {
-            secret: [3u8; 32],
+            secret: Box::new(Zeroizing::new([3u8; 32])),
             public_key: CoseKey::default(),
         })
     }
 
     fn two() -> PinUvAuthSharedSecret {
-        let mut secret = [0u8; 64];
+        let mut secret = Box::new(Zeroizing::new([0u8; 64]));
         secret[..32].copy_from_slice(&[1u8; 32]); // HMAC-key half
         secret[32..].copy_from_slice(&[2u8; 32]); // AES-key half
         PinUvAuthSharedSecret::Two(SharedSecret2 {
@@ -170,7 +171,7 @@ mod pin_uv_auth_shared_secret_tests {
         for shared_secret in [one(), two()] {
             let salt_enc = shared_secret.encrypt(&salt).unwrap();
             let decrypted = shared_secret.decrypt(&salt_enc).unwrap();
-            assert_eq!(decrypted, salt);
+            assert_eq!(*decrypted, salt);
         }
     }
 
