@@ -126,6 +126,18 @@ impl<'a> Default for GetAssertionArgs<'a> {
         }
     }
 }
+
+/// Wipes the secrets in `extensions`, such as the `hmac-secret` salts. The args are
+/// not wiped when dropped: a caller that builds them itself can keep them in a
+/// [`Zeroizing`](zeroize::Zeroizing).
+impl Zeroize for GetAssertionArgs<'_> {
+    fn zeroize(&mut self) {
+        for extension in self.extensions.iter_mut().flatten() {
+            extension.zeroize();
+        }
+    }
+}
+
 impl<'a> GetAssertionArgs<'a> {
     pub fn builder() -> GetAssertionArgsBuilder<'a> {
         GetAssertionArgsBuilder::new("", b"")

@@ -4,7 +4,8 @@
 //! buffer a thread frees inside [`freed_by`] just before it is freed; the tests
 //! then look for the secrets in those copies. Not covered: copies on the stack,
 //! and blocks of other types, whose padding may not be read. The one such block
-//! that holds an output, `Assertion::extensions`, is checked by value.
+//! that holds an output, `Assertion::extensions`, is checked by value, and so is
+//! the one that holds the salts, `GetAssertionArgs::extensions`.
 
 use crate::crypto::{agreement, rand};
 use crate::ctaphid::read_response;
@@ -16,7 +17,9 @@ use crate::fidokey::credential_management::collect_credentials;
 use crate::fidokey::credential_management::credential_management_command::{self, SubCommand};
 use crate::fidokey::credential_management::credential_management_response;
 use crate::fidokey::get_assertion::collect_assertions;
-use crate::fidokey::get_assertion::get_assertion_params::{Assertion, Extension};
+use crate::fidokey::get_assertion::get_assertion_params::{
+    Assertion, Extension, GetAssertionArgsBuilder,
+};
 use crate::fidokey::get_assertion::get_assertion_response::parse_cbor;
 use crate::fidokey::make_credential::{make_credential_response, Extension as Mext};
 use crate::fidokey::pin::client_pin::padding_pin_64;
@@ -418,6 +421,33 @@ fn test_salts_are_wiped() {
             assert!(!holds(&freed, &salts));
         }
     }
+}
+
+/// The builder's copy of the salts is wiped in place, and the caller's is kept.
+#[test]
+fn test_zeroize_wipes_the_salts_in_the_args() {
+    let salt1 = [0x90; 32];
+    let salt2 = [0xA0; 32];
+    let extensions = [
+        Extension::HmacSecret(Some(salt1)),
+        Extension::HmacSecret2(Some((salt1, salt2))),
+    ];
+    let mut args = GetAssertionArgsBuilder::new("example.com", b"challenge")
+        .extensions(&extensions)
+        .build();
+    let salts = |extensions: &[Extension]| match extensions {
+        [Extension::HmacSecret(Some(one)), Extension::HmacSecret2(Some((first, second)))] => {
+            [*one, *first, *second]
+        }
+        other => panic!("unexpected extensions: {other:?}"),
+    };
+    assert_eq!(
+        salts(args.extensions.as_ref().unwrap()),
+        [salt1, salt1, salt2]
+    );
+    args.zeroize();
+    assert_eq!(salts(args.extensions.as_ref().unwrap()), [[0; 32]; 3]);
+    assert_eq!(salts(&extensions), [salt1, salt1, salt2]);
 }
 
 /// Decrypting a PIN token, making a request with it, cloning it and dropping both.

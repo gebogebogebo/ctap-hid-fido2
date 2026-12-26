@@ -96,7 +96,8 @@ impl FidoKeyHid {
         if let Some(extensions) = extensions {
             builder = builder.extensions(extensions);
         }
-        let args = builder.build();
+        // The args hold a copy of the salts: wiped on return, on error too.
+        let args = Zeroizing::new(builder.build());
         let mut assertions = Zeroizing::new(self.get_assertion_with_args(&args)?);
         Ok(assertions.swap_remove(0))
     }
