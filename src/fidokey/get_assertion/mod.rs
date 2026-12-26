@@ -2,6 +2,7 @@ pub mod get_assertion_command;
 pub mod get_assertion_params;
 pub mod get_assertion_response;
 pub mod get_next_assertion_command;
+use super::common::MAX_CREDENTIAL_COUNT;
 use crate::{ctaphid, hmac_ext::HmacExt, FidoKeyHid};
 use anyhow::{anyhow, Result};
 use get_assertion_params::{Assertion, Extension as Gext, GetAssertionArgs};
@@ -148,10 +149,16 @@ pub(crate) fn collect_assertions(
 
 /// How many assertions to ask for after the first. `number_of_credentials` comes
 /// from the authenticator (0 when absent), so a negative count, or one above the
-/// size of a non-empty allow list, is refused instead of looped over.
+/// size of the allow list ([`MAX_CREDENTIAL_COUNT`] when it is empty), is refused
+/// instead of looped over.
 fn remaining_assertions(number_of_credentials: i32, allow_list: usize) -> Result<usize> {
+    let limit = if allow_list == 0 {
+        MAX_CREDENTIAL_COUNT
+    } else {
+        allow_list
+    };
     match usize::try_from(number_of_credentials) {
-        Ok(count) if allow_list == 0 || count <= allow_list => Ok(count.saturating_sub(1)),
+        Ok(count) if count <= limit => Ok(count.saturating_sub(1)),
         _ => Err(anyhow!(
             "invalid numberOfCredentials: {}",
             number_of_credentials
@@ -195,10 +202,25 @@ mod tests {
     #[test]
     fn test_remaining_assertions() {
         // (numberOfCredentials, allow list size, assertions left to fetch)
-        for (count, allow_list, left) in [(0, 1, 0), (1, 1, 0), (2, 2, 1), (0, 0, 0), (5, 0, 4)] {
+        for (count, allow_list, left) in [
+            (0, 1, 0),
+            (1, 1, 0),
+            (2, 2, 1),
+            (0, 0, 0),
+            (5, 0, 4),
+            (1024, 0, 1023),
+        ] {
             assert_eq!(remaining_assertions(count, allow_list).unwrap(), left);
         }
-        for (count, allow_list) in [(2, 1), (i32::MAX, 1), (-1, 1), (-1, 0), (i32::MIN, 0)] {
+        for (count, allow_list) in [
+            (2, 1),
+            (i32::MAX, 1),
+            (-1, 1),
+            (-1, 0),
+            (i32::MIN, 0),
+            (1025, 0),
+            (i32::MAX, 0),
+        ] {
             assert!(remaining_assertions(count, allow_list).is_err());
         }
     }

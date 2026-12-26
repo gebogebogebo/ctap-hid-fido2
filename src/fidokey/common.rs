@@ -1,6 +1,11 @@
 use anyhow::Result;
 use ciborium::value::Value;
 
+/// The most credentials (or RPs) accepted in one enumeration. CTAP2 sets no limit;
+/// this is well above what authenticators store, and keeps a bogus count from
+/// causing billions of requests.
+pub(crate) const MAX_CREDENTIAL_COUNT: usize = 1024;
+
 /// Common payload creation function
 ///
 /// # Arguments

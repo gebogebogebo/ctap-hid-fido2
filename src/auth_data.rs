@@ -1,6 +1,21 @@
 use crate::str_buf::StrBuf;
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use std::fmt;
+
+/// Takes the next `len` bytes off the front of `rest`. The authenticator controls
+/// the length of authData, so running out of data is an error, not a panic.
+pub(crate) fn take<'a>(rest: &mut &'a [u8], len: usize) -> Result<&'a [u8]> {
+    let (head, tail) = rest
+        .split_at_checked(len)
+        .ok_or_else(|| anyhow!("authData is too short"))?;
+    *rest = tail;
+    Ok(head)
+}
+
+/// Takes the next `N` bytes off the front of `rest` as an array.
+pub(crate) fn take_array<const N: usize>(rest: &mut &[u8]) -> Result<[u8; N]> {
+    Ok(take(rest, N)?.try_into()?)
+}
 
 #[derive(Debug, Default, Clone)]
 pub struct Flags {
