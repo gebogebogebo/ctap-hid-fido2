@@ -12,6 +12,16 @@ use zeroize::Zeroizing;
 impl FidoKeyHid {
     /// Create a new assertion manually specifying the args using GetAssertionArgs
     pub fn get_assertion_with_args(&self, args: &GetAssertionArgs) -> Result<Vec<Assertion>> {
+        self.get_assertions(args, args.extensions.as_ref())
+    }
+
+    /// `extensions` is used instead of `args.extensions`, so that a caller that only
+    /// borrows them does not have to copy the `hmac-secret` salts into `args`.
+    fn get_assertions(
+        &self,
+        args: &GetAssertionArgs,
+        extensions: Option<&Vec<Gext>>,
+    ) -> Result<Vec<Assertion>> {
         let dummy_credentials;
         let credential_ids = if !args.credential_ids.is_empty() {
             &args.credential_ids
@@ -19,8 +29,6 @@ impl FidoKeyHid {
             dummy_credentials = vec![];
             &dummy_credentials
         };
-
-        let extensions = args.extensions.as_ref();
 
         let hmac_ext = create_hmacext(self, extensions)?;
 
@@ -93,11 +101,8 @@ impl FidoKeyHid {
         if let Some(pin) = pin {
             builder = builder.pin(pin);
         }
-        if let Some(extensions) = extensions {
-            builder = builder.extensions(extensions);
-        }
         let args = builder.build();
-        let mut assertions = Zeroizing::new(self.get_assertion_with_args(&args)?);
+        let mut assertions = Zeroizing::new(self.get_assertions(&args, extensions)?);
         Ok(assertions.swap_remove(0))
     }
 

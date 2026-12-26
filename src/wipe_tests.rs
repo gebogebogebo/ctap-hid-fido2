@@ -16,7 +16,9 @@ use crate::fidokey::credential_management::collect_credentials;
 use crate::fidokey::credential_management::credential_management_command::{self, SubCommand};
 use crate::fidokey::credential_management::credential_management_response;
 use crate::fidokey::get_assertion::collect_assertions;
-use crate::fidokey::get_assertion::get_assertion_params::{Assertion, Extension};
+use crate::fidokey::get_assertion::get_assertion_params::{
+    Assertion, Extension, GetAssertionArgsBuilder,
+};
 use crate::fidokey::get_assertion::get_assertion_response::parse_cbor;
 use crate::fidokey::make_credential::{make_credential_response, Extension as Mext};
 use crate::fidokey::pin::client_pin::padding_pin_64;
@@ -254,6 +256,22 @@ fn test_zeroize_wipes_every_extension() {
             drop(assertion);
         })
     };
+    assert!(!holds(&freed, &secret));
+}
+
+/// Wiping the args wipes each of their extensions. The key stands in for the salts,
+/// which are held in a block that is not recorded.
+#[test]
+fn test_zeroize_wipes_assertion_args() {
+    let secret = pattern(0x90, 32);
+    let args = GetAssertionArgsBuilder::new("example.com", b"challenge")
+        .extensions(&[
+            Extension::HmacSecret(Some([0x55; 32])),
+            Extension::LargeBlobKey((None, Some(secret.clone()))),
+        ])
+        .build();
+    // SAFETY: the args hold copies of `secret` and of the strings above.
+    let (_, freed) = unsafe { freed_by(|| drop(Zeroizing::new(args))) };
     assert!(!holds(&freed, &secret));
 }
 

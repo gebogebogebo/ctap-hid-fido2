@@ -113,6 +113,15 @@ pub struct GetAssertionArgs<'a> {
     pub uv: Option<bool>,
     pub extensions: Option<Vec<Extension>>,
 }
+
+/// Wipes the secrets in `extensions`, such as the `hmac-secret` salts. They are not
+/// wiped on drop: wrap the args in `zeroize::Zeroizing` for that.
+impl Zeroize for GetAssertionArgs<'_> {
+    fn zeroize(&mut self) {
+        self.extensions.zeroize();
+    }
+}
+
 impl<'a> Default for GetAssertionArgs<'a> {
     fn default() -> Self {
         Self {
