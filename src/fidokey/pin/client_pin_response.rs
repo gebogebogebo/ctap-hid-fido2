@@ -14,11 +14,8 @@ pub fn parse_cbor_client_pin_get_pin_token(bytes: &[u8]) -> Result<Vec<u8>> {
         if !util_ciborium::is_integer(key) {
             continue;
         }
-        match util_ciborium::integer_to_i64(key)? {
-            0x02 => {
-                return util_ciborium::cbor_value_to_vec_u8(val);
-            }
-            _ => println!("parse_cbor_member - unknown info {:?}", val),
+        if util_ciborium::integer_to_i64(key)? == 0x02 {
+            return util_ciborium::cbor_value_to_vec_u8(val);
         }
     }
     Err(anyhow!("parse_cbor_client_pin_get_pin_token error"))
@@ -31,11 +28,8 @@ pub fn parse_cbor_client_pin_get_keyagreement(bytes: &[u8]) -> Result<CoseKey> {
         if !util_ciborium::is_integer(key) {
             continue;
         }
-        match util_ciborium::integer_to_i64(key)? {
-            0x01 => {
-                return CoseKey::new(val);
-            }
-            _ => println!("parse_cbor_member - unknown info {:?}", val),
+        if util_ciborium::integer_to_i64(key)? == 0x01 {
+            return CoseKey::new(val);
         }
     }
 
@@ -54,7 +48,7 @@ pub fn parse_cbor_client_pin_get_retries(bytes: &[u8]) -> Result<Pin> {
         match util_ciborium::integer_to_i64(key)? {
             0x03 => pin.retries = util_ciborium::cbor_value_to_num(val)?,
             0x05 => pin.uv_retries = util_ciborium::cbor_value_to_num(val)?,
-            _ => println!("- unknown field in pin retries response"),
+            _ => {}
         }
     }
 

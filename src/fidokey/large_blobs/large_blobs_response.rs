@@ -10,12 +10,9 @@ pub(crate) fn parse_cbor(bytes: &[u8]) -> Result<Vec<u8>> {
     }
     let maps = util_ciborium::cbor_bytes_to_map(bytes)?;
     for (key, val) in &maps {
-        if util_ciborium::is_integer(key) {
-            match util_ciborium::integer_to_i64(key)? {
-                // config -> Byte String
-                0x01 => fragment = util_ciborium::cbor_value_to_vec_u8(val)?,
-                _ => println!("Unknown member: {}", util_ciborium::integer_to_i64(key)?),
-            }
+        // config -> Byte String
+        if util_ciborium::is_integer(key) && util_ciborium::integer_to_i64(key)? == 0x01 {
+            fragment = util_ciborium::cbor_value_to_vec_u8(val)?;
         }
     }
 

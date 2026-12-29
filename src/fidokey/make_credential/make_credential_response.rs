@@ -87,8 +87,6 @@ fn parse_cbor_authdata(authdata: &[u8], attestation: &mut Attestation) -> Result
                     attestation
                         .extensions
                         .push(Extension::CredBlob((None, Some(v))));
-                } else {
-                    println!("Anything Extension!");
                 }
             }
         }
@@ -116,7 +114,7 @@ pub fn parse_cbor(bytes: &[u8]) -> Result<Attestation> {
                         .extensions
                         .push(Extension::LargeBlobKey((None, Some(lbk))));
                 }
-                _ => println!("- anything error"),
+                _ => {}
             }
         }
     }
