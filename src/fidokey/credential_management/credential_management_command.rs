@@ -8,6 +8,7 @@ use ciborium::value::Value;
 use strum_macros::EnumProperty;
 
 #[derive(Debug, Clone, PartialEq, EnumProperty)]
+#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub enum SubCommand {
     #[strum(props(SubCommandId = "1"))]
     GetCredsMetadata,
@@ -36,6 +37,7 @@ impl SubCommandBase for SubCommand {
     }
 }
 
+#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn create_payload(
     pin_token: Option<&pintoken::PinToken>,
     sub_command: SubCommand,
