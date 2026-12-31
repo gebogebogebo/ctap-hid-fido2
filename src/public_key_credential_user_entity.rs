@@ -27,18 +27,21 @@ impl PublicKeyCredentialUserEntity {
         }
         ret
     }
+    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
     pub fn get_id(self: &mut PublicKeyCredentialUserEntity, cbor: &Value) -> Result<Self> {
         let mut ret = self.clone();
         ret.id = util_ciborium::cbor_get_bytes_from_map(cbor, "id")?;
         Ok(ret)
     }
 
+    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
     pub fn get_name(self: &mut PublicKeyCredentialUserEntity, cbor: &Value) -> Result<Self> {
         let mut ret = self.clone();
         ret.name = util_ciborium::cbor_get_string_from_map(cbor, "name")?;
         Ok(ret)
     }
 
+    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
     pub fn get_display_name(
         self: &mut PublicKeyCredentialUserEntity,
         cbor: &Value,

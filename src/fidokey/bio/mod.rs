@@ -1,6 +1,6 @@
 mod bio_enrollment_command;
 mod bio_enrollment_params;
-mod bio_enrollment_response;
+pub(crate) mod bio_enrollment_response;
 use crate::pintoken::PinToken;
 use crate::util;
 use crate::{ctapdef, ctaphid};

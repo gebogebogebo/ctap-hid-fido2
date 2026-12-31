@@ -11,6 +11,7 @@ use anyhow::{anyhow, Result};
 use zeroize::Zeroizing;
 
 impl FidoKeyHid {
+    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
     pub fn get_authenticator_key_agreement(&self) -> Result<cose::CoseKey> {
         let send_payload =
             client_pin_command::create_payload(PinCmd::GetKeyAgreement, self.pin_protocol_version)?;
@@ -20,6 +21,7 @@ impl FidoKeyHid {
         Ok(authenticator_key_agreement)
     }
 
+    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
     pub fn create_pin_auth(&self, pin: &str, client_data_hash: &[u8]) -> Result<Vec<u8>> {
         let pin_token = self.get_pin_token(pin)?;
 
@@ -90,6 +92,10 @@ impl FidoKeyHid {
         shared_secret.decrypt_token(&pin_token_enc)
     }
 
+    #[deprecated(
+        since = "3.8.0",
+        note = "Use `set_new_pin` instead. This method will be private in 4.0.0."
+    )]
     pub fn set_new_pin_cmd(&self, pin: &str) -> Result<()> {
         if pin.is_empty() {
             return Err(anyhow!("new pin not set"));
@@ -125,6 +131,10 @@ impl FidoKeyHid {
         Ok(())
     }
 
+    #[deprecated(
+        since = "3.8.0",
+        note = "Use `change_pin` instead. This method will be private in 4.0.0."
+    )]
     pub fn change_pin_cmd(&self, current_pin: &str, new_pin: &str) -> Result<()> {
         if current_pin.is_empty() {
             return Err(anyhow!("current pin not set"));

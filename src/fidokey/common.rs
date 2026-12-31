@@ -16,6 +16,7 @@ pub(crate) const MAX_CREDENTIAL_COUNT: usize = 1024;
 /// # Returns
 ///
 /// Byte sequence of serialized payload
+#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn to_payload(map: Vec<(Value, Value)>, command: u8) -> Result<Vec<u8>> {
     let cbor = Value::Map(map);
     let mut payload = [command].to_vec();

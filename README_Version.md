@@ -1,4 +1,16 @@
 ## Version
+### Ver 3.8.0
+- Addressed [issue #163](https://github.com/gebogebogebo/ctap-hid-fido2/issues/163).
+  - Deprecated 40 functions, methods and types that are only meant for internal CTAP processing. They will be private in 4.0.0. Code that uses them still compiles, with a deprecation warning. If your code needs one of them, please open an issue before 4.0.0.
+    - Response parsers: `make_credential_response::parse_cbor`, `get_assertion_response::parse_cbor` and `pin::parse_cbor_client_pin_get_*`.
+    - Payload builders: `create_payload*` in the `*_command` modules and in `pin`, and `common::to_payload`.
+    - Types used only by these functions: `make_credential_command::Params`, `get_assertion_command::Params`, `credential_management_command::SubCommand`, `pin::SubCommand`, `pin::Pin` and `bio::BioCmd`.
+    - Methods that read a CBOR value: `PublicKey::new`, and the `get_*` methods of `PublicKeyCredentialDescriptor`, `PublicKeyCredentialRpEntity` and `PublicKeyCredentialUserEntity`.
+    - `FidoKeyHid::set_new_pin_cmd` and `FidoKeyHid::change_pin_cmd`: use `set_new_pin` and `change_pin`.
+    - `FidoKeyHid::create_pin_auth`, `FidoKeyHid::get_authenticator_key_agreement`, `bio::TemplateInfo::new` and `util::print_typename`.
+- Addressed [pull request #162](https://github.com/gebogebogebo/ctap-hid-fido2/pull/162). Thanks to [@stultusmundi](https://github.com/stultusmundi).
+  - The library no longer prints a line when an authenticator reply contains a member or an extension it does not know. It used to print even when `enable_log` was `false`. The parsed results are the same, and `enable_log: true` still prints every complete reply as hex.
+
 ### Ver 3.7.0
 - **Compatibility notes.** `cargo update` picks up this release from any 3.x requirement. The following code needs a change to compile:
   - Code that builds a `Credential` with a struct literal: it has the new field `large_blob_key`.

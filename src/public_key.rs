@@ -19,6 +19,7 @@ pub struct PublicKey {
     pub der: Vec<u8>,
 }
 impl PublicKey {
+    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
     pub fn new(cbor: &Value) -> Result<Self> {
         let cose_key = CoseKey::new(cbor)?;
 

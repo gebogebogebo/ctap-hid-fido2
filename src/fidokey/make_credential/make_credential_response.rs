@@ -87,8 +87,6 @@ fn parse_cbor_authdata(authdata: &[u8], attestation: &mut Attestation) -> Result
                     attestation
                         .extensions
                         .push(Extension::CredBlob((None, Some(v))));
-                } else {
-                    println!("Anything Extension!");
                 }
             }
         }
@@ -97,6 +95,7 @@ fn parse_cbor_authdata(authdata: &[u8], attestation: &mut Attestation) -> Result
     Ok(())
 }
 
+#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn parse_cbor(bytes: &[u8]) -> Result<Attestation> {
     // Wiped if a later field of the reply is refused.
     let mut attestation = Zeroizing::new(Attestation::default());
@@ -116,7 +115,7 @@ pub fn parse_cbor(bytes: &[u8]) -> Result<Attestation> {
                         .extensions
                         .push(Extension::LargeBlobKey((None, Some(lbk))));
                 }
-                _ => println!("- anything error"),
+                _ => {}
             }
         }
     }
