@@ -8,6 +8,8 @@
     - Methods that read a CBOR value: `PublicKey::new`, and the `get_*` methods of `PublicKeyCredentialDescriptor`, `PublicKeyCredentialRpEntity` and `PublicKeyCredentialUserEntity`.
     - `FidoKeyHid::set_new_pin_cmd` and `FidoKeyHid::change_pin_cmd`: use `set_new_pin` and `change_pin`.
     - `FidoKeyHid::create_pin_auth`, `FidoKeyHid::get_authenticator_key_agreement`, `bio::TemplateInfo::new` and `util::print_typename`.
+- Addressed [pull request #162](https://github.com/gebogebogebo/ctap-hid-fido2/pull/162). Thanks to [@stultusmundi](https://github.com/stultusmundi).
+  - The library no longer prints a line when an authenticator reply contains a member or an extension it does not know. It used to print even when `enable_log` was `false`. The parsed results are the same, and `enable_log: true` still prints every complete reply as hex.
 
 ### Ver 3.7.0
 - **Compatibility notes.** `cargo update` picks up this release from any 3.x requirement. The following code needs a change to compile:
