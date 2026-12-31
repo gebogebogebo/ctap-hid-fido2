@@ -1,7 +1,7 @@
 use crate::ctaphid;
 mod get_info_command;
 mod get_info_params;
-mod get_info_response;
+pub(crate) mod get_info_response;
 use super::FidoKeyHid;
 use anyhow::{anyhow, Result};
 

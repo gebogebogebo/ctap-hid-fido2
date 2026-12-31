@@ -24,6 +24,8 @@ pub mod public_key;
 pub mod public_key_credential_descriptor;
 pub mod public_key_credential_rp_entity;
 pub mod public_key_credential_user_entity;
+#[cfg(test)]
+mod quiet_tests;
 pub mod str_buf;
 pub mod util;
 pub mod util_ciborium;

@@ -37,7 +37,7 @@ fn parse_cbor_authdata(
                 let member = util_ciborium::cbor_value_to_str(key)?;
                 if member == Extension::HmacSecret(None).to_string() {
                     if shared_secret.is_none() {
-                        eprintln!("Warning: hmac-secret extension ignored (shared_secret is None)");
+                        // The output cannot be decrypted, so the extension is ignored.
                         continue;
                     }
 
@@ -74,8 +74,6 @@ fn parse_cbor_authdata(
                     let cred_blob = util_ciborium::cbor_value_to_vec_u8(val)?;
                     ass.extensions
                         .push(Extension::CredBlob((None, Some(cred_blob))));
-                } else {
-                    println!("Anything Extension!");
                 }
             }
         }
@@ -114,7 +112,7 @@ pub fn parse_cbor(
                     ass.extensions
                         .push(Extension::LargeBlobKey((None, Some(lbk))));
                 }
-                _ => println!("- anything error"),
+                _ => {}
             }
         }
     }
