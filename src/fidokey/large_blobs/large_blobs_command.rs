@@ -4,6 +4,7 @@ use crate::{ctapdef, fidokey::common, pin_uv_auth_protocol, pintoken::PinToken};
 use anyhow::Result;
 
 /// Read `count` bytes of the serialized large-blob array, starting at `offset`.
+#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn create_payload_get(offset: u32, count: u32) -> Result<Vec<u8>> {
     let map = vec![
         // 0x01: get
@@ -18,6 +19,7 @@ pub fn create_payload_get(offset: u32, count: u32) -> Result<Vec<u8>> {
 ///
 /// `total_length` is the length of the whole serialized array. It is sent with the first
 /// fragment (offset 0) only, as the spec requires.
+#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn create_payload_set(
     pin_token: Option<&PinToken>,
     offset: u32,

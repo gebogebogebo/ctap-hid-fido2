@@ -5,6 +5,9 @@
 
 */
 
+// The library itself uses the internal APIs that are deprecated until 4.0.0.
+#![allow(deprecated)]
+
 pub mod auth_data;
 mod crypto;
 mod ctapdef;

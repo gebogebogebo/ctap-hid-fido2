@@ -7,6 +7,7 @@ use anyhow::Result;
 use ciborium::value::Value;
 
 #[derive(Debug, Default)]
+#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub struct Params {
     pub rp_id: String,
     pub rp_name: String,
@@ -23,6 +24,7 @@ pub struct Params {
 }
 
 impl Params {
+    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
     pub fn new(rp_id: &str, challenge: Vec<u8>, user_id: Vec<u8>) -> Self {
         Self {
             rp_id: rp_id.to_string(),
@@ -34,6 +36,7 @@ impl Params {
     }
 }
 
+#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn create_payload(
     params: Params,
     extensions: Option<&Vec<Extension>>,

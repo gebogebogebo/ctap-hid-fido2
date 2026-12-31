@@ -81,6 +81,7 @@ fn parse_cbor_authdata(
     Ok(())
 }
 
+#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn parse_cbor(
     bytes: &[u8],
     shared_secret: Option<PinUvAuthSharedSecret>,
