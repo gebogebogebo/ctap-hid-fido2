@@ -100,10 +100,7 @@ impl FidoKeyHid {
             return Ok(true);
         }
         let ret = info.extensions.iter().find(|v| *v == info_param.as_ref());
-        if ret.is_some() {
-            return Ok(true);
-        }
-        Ok(false)
+        Ok(ret.is_some())
     }
 
     pub fn enable_info_option(&self, info_option: &InfoOption) -> Result<Option<bool>> {
