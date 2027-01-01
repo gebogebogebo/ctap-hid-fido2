@@ -251,6 +251,10 @@ fn non_discoverable_credentials(device: &FidoKeyHid, rpid: &str, pin: &str) -> R
 
     let attestation = device.make_credential_with_args(&make_credential_args)?;
     print_success("-- Register Success");
+    print_info(&format!(
+        "-- Created key type: {:?}",
+        attestation.credential_publickey.key_type
+    ));
     debug!("Attestation");
     debug!("{}", attestation);
 
