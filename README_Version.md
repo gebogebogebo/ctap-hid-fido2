@@ -1,7 +1,9 @@
 ## Version
 ### Ver 4.0.0
+**Highlight: response to NIST's new transition timelines.** On December 30, 2026, NIST [deprecated elliptic-curve cryptography on curves smaller than 384 bits](https://csrc.nist.gov/News/2026/accelerating-cryptographic-algorithm-transition), including P-256 and Ed25519. After December 31, 2027, these curves are disallowed, except for verifying signatures and recomputing keys for information that is already protected. This release therefore adds ES384 (P-384) and requests it first by default. P-384 is an interim step: NIST will deprecate it after December 31, 2028. This library does not support post-quantum signatures yet.
+
 - Addressed [issue #170](https://github.com/gebogebogebo/ctap-hid-fido2/issues/170).
-  - Added ES384 (ECDSA with P-384 and SHA-384): `CredentialSupportedKeyType::Ecdsa384` and `PublicKeyType::Ecdsa384`. NIST has deprecated P-256 and Ed25519: [Accelerating Cryptographic Algorithm Transition Timelines](https://csrc.nist.gov/News/2026/accelerating-cryptographic-algorithm-transition).
+  - Added ES384 (ECDSA with P-384 and SHA-384): `CredentialSupportedKeyType::Ecdsa384` and `PublicKeyType::Ecdsa384`.
   - **Breaking change: new default.** If `key_type()` is not called, ES384 is requested first and then ES256. It used to be ES256 only. This also applies to `make_credential()`, `make_credential_rk()` and `make_credential_with_extensions()`, which have no argument for the key type. An authenticator that supports ES384 now creates an ES384 credential, so check that your server can verify ES384 and can store a 97-byte public key (65 bytes for ES256). Existing credentials are not affected. To keep the previous behavior, call `.key_type(CredentialSupportedKeyType::Ecdsa256)`.
   - **Breaking change: enums.** `CredentialSupportedKeyType` and `PublicKeyType` are now `#[non_exhaustive]`. A `match` on them needs a `_` arm.
   - `PublicKey::key_type` now depends on the curve too. A key on a curve that the library does not support is `Unknown`. It used to be reported as `Ecdsa256` or `Ed25519`.
