@@ -1,7 +1,7 @@
-pub mod get_assertion_command;
+pub(crate) mod get_assertion_command;
 pub mod get_assertion_params;
-pub mod get_assertion_response;
-pub mod get_next_assertion_command;
+pub(crate) mod get_assertion_response;
+pub(crate) mod get_next_assertion_command;
 use super::common::MAX_CREDENTIAL_COUNT;
 use crate::{ctaphid, hmac_ext::HmacExt, FidoKeyHid};
 use anyhow::{anyhow, Result};
@@ -104,22 +104,6 @@ impl FidoKeyHid {
         let args = builder.build();
         let mut assertions = Zeroizing::new(self.get_assertions(&args, extensions)?);
         Ok(assertions.swap_remove(0))
-    }
-
-    /// Authentication command(with PIN , non Resident Key , Extension)
-    #[deprecated(
-        since = "3.6.0",
-        note = "renamed to `get_assertion_with_extensions` (typo fix)"
-    )]
-    pub fn get_assertion_with_extensios(
-        &self,
-        rpid: &str,
-        challenge: &[u8],
-        credential_ids: &[Vec<u8>],
-        pin: Option<&str>,
-        extensions: Option<&Vec<Gext>>,
-    ) -> Result<Assertion> {
-        self.get_assertion_with_extensions(rpid, challenge, credential_ids, pin, extensions)
     }
 
     /// Authentication command(with PIN , Resident Key)

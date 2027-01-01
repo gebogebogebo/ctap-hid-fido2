@@ -1,6 +1,6 @@
-pub mod make_credential_command;
+pub(crate) mod make_credential_command;
 pub mod make_credential_params;
-pub mod make_credential_response;
+pub(crate) mod make_credential_response;
 use super::{
     credential_management::credential_management_params::CredentialProtectionPolicy, FidoKeyHid,
 };

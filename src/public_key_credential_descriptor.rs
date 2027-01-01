@@ -9,15 +9,13 @@ pub struct PublicKeyCredentialDescriptor {
     pub ctype: String,
 }
 impl PublicKeyCredentialDescriptor {
-    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
-    pub fn get_id(self: &mut PublicKeyCredentialDescriptor, cbor: &Value) -> Result<Self> {
+    pub(crate) fn get_id(self: &mut PublicKeyCredentialDescriptor, cbor: &Value) -> Result<Self> {
         let mut ret = self.clone();
         ret.id = util_ciborium::cbor_get_bytes_from_map(cbor, "id")?;
         Ok(ret)
     }
 
-    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
-    pub fn get_type(self: &mut PublicKeyCredentialDescriptor, cbor: &Value) -> Result<Self> {
+    pub(crate) fn get_type(self: &mut PublicKeyCredentialDescriptor, cbor: &Value) -> Result<Self> {
         let mut ret = self.clone();
         ret.ctype = util_ciborium::cbor_get_string_from_map(cbor, "type")?;
         Ok(ret)

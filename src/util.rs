@@ -14,11 +14,6 @@ pub fn to_str_hex(hexstr: &str) -> Vec<u8> {
     hex::decode(hexstr).unwrap_or_default()
 }
 
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
-pub fn print_typename<T>(_: T) {
-    println!("{}", std::any::type_name::<T>());
-}
-
 #[allow(dead_code)]
 pub(crate) fn debugp(title: &str, bytes: &[u8]) {
     println!("{}", StrBuf::bufh(title, bytes));

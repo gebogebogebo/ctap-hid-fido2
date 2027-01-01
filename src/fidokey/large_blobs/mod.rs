@@ -1,6 +1,6 @@
-pub mod large_blobs_command;
+pub(crate) mod large_blobs_command;
 pub mod large_blobs_params;
-pub mod large_blobs_response;
+pub(crate) mod large_blobs_response;
 use super::FidoKeyHid;
 use crate::ctaphid;
 use anyhow::{anyhow, Result};

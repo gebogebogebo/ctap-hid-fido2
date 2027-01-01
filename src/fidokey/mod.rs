@@ -6,9 +6,9 @@ use std::sync::Mutex;
 use zeroize::Zeroizing;
 
 // Complex Submodules
-pub mod authenticator_config;
+mod authenticator_config;
 pub mod bio;
-pub mod common;
+mod common;
 pub mod credential_management;
 pub mod get_assertion;
 pub mod get_info;

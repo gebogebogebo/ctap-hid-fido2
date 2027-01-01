@@ -11,6 +11,20 @@
 - Addressed [issue #172](https://github.com/gebogebogebo/ctap-hid-fido2/issues/172).
   - Dependency Updates.
   - Ran `cargo audit`: no advisories in the dependency tree.
+- Addressed [issue #165](https://github.com/gebogebogebo/ctap-hid-fido2/issues/165).
+  - **Breaking change: internal items are private.** The 40 functions, methods and types deprecated in 3.8.0 can no longer be used from another crate. If your code compiles with 3.8.0 without deprecation warnings, this does not affect it. Otherwise:
+
+    | Used until 3.8.0 | In 4.0.0 |
+    |---|---|
+    | `FidoKeyHid::set_new_pin_cmd` | `FidoKeyHid::set_new_pin` |
+    | `FidoKeyHid::change_pin_cmd` | `FidoKeyHid::change_pin` |
+    | `bio::TemplateInfo::new` | A struct literal: `TemplateInfo { template_id, template_friendly_name }` |
+    | `PublicKey::new` | `PublicKey::with_der`, if you have the key as bytes instead of CBOR |
+    | `create_payload*`, `parse_cbor*` and the types they use | `FidoKeyHid` methods such as `make_credential_with_args` and `get_assertion_with_args`, which build the request and parse the reply |
+    | The other items | No replacement. If your code needs one of them, please open an issue |
+
+  - The modules that only held these items are private too: `fidokey::common`, and the `*_command` and `*_response` modules. So are `util_ciborium` and `fidokey::authenticator_config`, which had no public items.
+  - **Breaking change:** removed `get_assertion_with_extensios()`, the misspelled method deprecated in 3.6.0. Use `get_assertion_with_extensions()`. The arguments and the result are the same.
 
 ### Ver 3.8.0
 - Addressed [issue #163](https://github.com/gebogebogebo/ctap-hid-fido2/issues/163).

@@ -7,7 +7,6 @@ use anyhow::{anyhow, Result};
 use ciborium::value::Value;
 
 #[allow(dead_code)]
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub enum SubCommand {
     GetRetries = 0x01,
     GetKeyAgreement = 0x02,
@@ -61,7 +60,6 @@ fn create_payload_get_keyagreement(pin_protocol_version: u8) -> Result<Vec<u8>> 
     to_payload(map)
 }
 
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn create_payload_get_pin_token(
     key_agreement: &cose::CoseKey,
     pin_hash_enc: &[u8],
@@ -75,7 +73,6 @@ pub fn create_payload_get_pin_token(
     to_payload(map)
 }
 
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn create_payload_set_pin(
     key_agreement: &cose::CoseKey,
     pin_auth: &[u8],
@@ -91,7 +88,6 @@ pub fn create_payload_set_pin(
     to_payload(map)
 }
 
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn create_payload_change_pin(
     key_agreement: &cose::CoseKey,
     pin_auth: &[u8],
@@ -109,7 +105,6 @@ pub fn create_payload_change_pin(
     to_payload(map)
 }
 
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn create_payload_get_pin_uv_auth_token_using_pin_with_permissions(
     key_agreement: &cose::CoseKey,
     pin_hash_enc: &[u8],
@@ -129,30 +124,6 @@ pub fn create_payload_get_pin_uv_auth_token_using_pin_with_permissions(
 
     // permission(0x09) - Unsigned Integer
     map.push((0x09.to_value(), permission.into()));
-
-    to_payload(map)
-}
-
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
-pub fn create_payload_get_pin_uv_auth_token_using_uv_with_permissions(
-    key_agreement: &cose::CoseKey,
-    permission: Permission,
-    rpid: &str,
-    pin_protocol_version: u8,
-) -> Result<Vec<u8>> {
-    let mut map = Vec::new();
-    insert_pin_protocol(&mut map, pin_protocol_version)?;
-    insert_sub_command(
-        &mut map,
-        SubCommand::GetPinUvAuthTokenUsingUvWithPermissions,
-    )?;
-    insert_key_agreement(&mut map, key_agreement)?;
-
-    // permission(0x09) - Unsigned Integer
-    map.push((0x09.to_value(), permission.into()));
-
-    // rpid(0x0A) - String
-    map.push((0x0A.to_value(), rpid.to_value()));
 
     to_payload(map)
 }
@@ -227,7 +198,6 @@ fn insert_pin_hash_enc(map: &mut Vec<(Value, Value)>, pin_hash_enc: &[u8]) -> Re
     Ok(())
 }
 
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn create_payload(sub_command: SubCommand, pin_protocol_version: u8) -> Result<Vec<u8>> {
     match sub_command {
         SubCommand::GetRetries => create_payload_get_retries(pin_protocol_version),

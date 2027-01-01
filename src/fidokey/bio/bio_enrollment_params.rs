@@ -128,8 +128,7 @@ pub struct TemplateInfo {
     pub template_friendly_name: Option<String>,
 }
 impl TemplateInfo {
-    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
-    pub fn new(template_id: &[u8], template_friendly_name: Option<&str>) -> TemplateInfo {
+    pub(crate) fn new(template_id: &[u8], template_friendly_name: Option<&str>) -> TemplateInfo {
         let mut ret = TemplateInfo {
             template_id: template_id.to_vec(),
             ..Default::default()
