@@ -106,22 +106,6 @@ impl FidoKeyHid {
         Ok(assertions.swap_remove(0))
     }
 
-    /// Authentication command(with PIN , non Resident Key , Extension)
-    #[deprecated(
-        since = "3.6.0",
-        note = "renamed to `get_assertion_with_extensions` (typo fix)"
-    )]
-    pub fn get_assertion_with_extensios(
-        &self,
-        rpid: &str,
-        challenge: &[u8],
-        credential_ids: &[Vec<u8>],
-        pin: Option<&str>,
-        extensions: Option<&Vec<Gext>>,
-    ) -> Result<Assertion> {
-        self.get_assertion_with_extensions(rpid, challenge, credential_ids, pin, extensions)
-    }
-
     /// Authentication command(with PIN , Resident Key)
     pub fn get_assertions_rk(
         &self,

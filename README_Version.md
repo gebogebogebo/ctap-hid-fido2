@@ -24,6 +24,7 @@
     | The other items | No replacement. If your code needs one of them, please open an issue |
 
   - The modules that only held these items are private too: `fidokey::common`, and the `*_command` and `*_response` modules. So are `util_ciborium` and `fidokey::authenticator_config`, which had no public items.
+  - **Breaking change:** removed `get_assertion_with_extensios()`, the misspelled method deprecated in 3.6.0. Use `get_assertion_with_extensions()`. The arguments and the result are the same.
 
 ### Ver 3.8.0
 - Addressed [issue #163](https://github.com/gebogebogebo/ctap-hid-fido2/issues/163).
