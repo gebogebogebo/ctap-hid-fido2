@@ -148,6 +148,9 @@ fn main() -> Result<()> {
         with_large_blob_key(&device, "test-rk-large-blob-key.com", pin)
             .unwrap_or_else(|err| print_error_with_count(&format!("Error => {}\n", err), true));
 
+        with_hmac_secret_for_two_users(&device, "test-rk-hmac.com", pin)
+            .unwrap_or_else(|err| print_error_with_count(&format!("Error => {}\n", err), true));
+
         //
         // Legacy Pattern Sample
         //
@@ -443,6 +446,99 @@ fn with_large_blob_key(device: &FidoKeyHid, rpid: &str, pin: &str) -> Result<()>
         print_success("-- Verify Assertion Success");
     } else {
         print_error("-- ! Verify Assertion Failed");
+    }
+
+    println!();
+
+    Ok(())
+}
+
+/// The hmac-secret outputs of an assertion: one for each salt.
+fn hmac_secrets(extensions: &[Gext]) -> Vec<[u8; 32]> {
+    extensions
+        .iter()
+        .flat_map(|it| match it {
+            Gext::HmacSecret(Some(output)) => vec![*output],
+            Gext::HmacSecret2(Some((output1, output2))) => vec![*output1, *output2],
+            _ => vec![],
+        })
+        .collect()
+}
+
+fn with_hmac_secret_for_two_users(device: &FidoKeyHid, rpid: &str, pin: &str) -> Result<()> {
+    print_section("----- with hmac-secret for two users -----");
+
+    let hmac_secret = "hmac-secret".to_string();
+    if !device.get_info()?.extensions.contains(&hmac_secret) {
+        print_info("hmac-secret not supported, skipping test.");
+        println!();
+        return Ok(());
+    }
+
+    for (id, name) in [(b"hmac-1", "hmac 1"), (b"hmac-2", "hmac 2")] {
+        print_step(&format!("- Register {}", name));
+        let challenge = verifier::create_challenge();
+        let user_entity = PublicKeyCredentialUserEntity::new(Some(id), Some(name), Some(name));
+        let make_credential_args = MakeCredentialArgsBuilder::new(rpid, &challenge)
+            .pin(pin)
+            .user_entity(&user_entity)
+            .resident_key()
+            .extensions(&[Mext::HmacSecret(Some(true))])
+            .build();
+        device.make_credential_with_args(&make_credential_args)?;
+        print_success("-- Register Success");
+    }
+
+    let one_salt = Gext::create_hmac_secret_from_string("this is test-1");
+    let two_salts = Gext::create_hmac_secret_2_from_string("this is test-1", "this is test-2");
+
+    // Without a credential ID, the authenticator returns an assertion for each user.
+    let mut assertions = vec![];
+    for (salts, ext) in [(1, one_salt), (2, two_salts.clone())] {
+        print_step(&format!("- Authenticate with {} salt(s)", salts));
+        let challenge = verifier::create_challenge();
+        let get_assertion_args = GetAssertionArgsBuilder::new(rpid, &challenge)
+            .pin(pin)
+            .extensions(&[ext])
+            .build();
+        let found = device.get_assertion_with_args(&get_assertion_args)?;
+        print_info(&format!("-- Assertion Num = {:?}", found.len()));
+        if found.len() == 2 {
+            print_success("-- Verify Assertion Num Success");
+        } else {
+            print_error("-- ! Verify Assertion Num Failed");
+        }
+        assertions.extend(found.into_iter().map(|assertion| (salts, assertion)));
+    }
+
+    // Each output has to be the one that the same credential returns when it is asked for alone.
+    let mut expected: Vec<(Vec<u8>, Vec<[u8; 32]>)> = vec![];
+    for (salts, assertion) in &assertions {
+        let id = &assertion.credential_id;
+        if !expected.iter().any(|(known, _)| known == id) {
+            print_step(&format!("- Authenticate {} alone", assertion.user.name));
+            let challenge = verifier::create_challenge();
+            let get_assertion_args = GetAssertionArgsBuilder::new(rpid, &challenge)
+                .pin(pin)
+                .credential_id(id)
+                .extensions(std::slice::from_ref(&two_salts))
+                .build();
+            let alone = device.get_assertion_with_args(&get_assertion_args)?;
+            expected.push((id.clone(), hmac_secrets(&alone[0].extensions)));
+        }
+        let (_, outputs) = expected.iter().find(|(known, _)| known == id).unwrap();
+
+        let label = format!("HMAC Secret of {}, {} salt(s)", assertion.user.name, salts);
+        let found = hmac_secrets(&assertion.extensions);
+        if outputs.len() == 2 && found == outputs[..*salts] {
+            print_success(&format!("-- Verify {} Success", label));
+        } else {
+            print_error(&format!(
+                "-- ! Verify {} Failed: {} output(s)",
+                label,
+                found.len()
+            ));
+        }
     }
 
     println!();

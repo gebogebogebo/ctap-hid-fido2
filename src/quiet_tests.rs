@@ -58,7 +58,7 @@ fn parse_replies() {
     let attestation = make_credential_response::parse_cbor(&attestation).unwrap();
     assert!(attestation.extensions.is_empty());
 
-    // As in get_next_assertion(), there is no shared secret for the hmac-secret output.
+    // There is no shared secret for the hmac-secret output: it was not requested.
     let hmac_secret = ("hmac-secret".to_value(), vec![0u8; 32].to_value());
     let assertion = cbor(vec![
         (0x02.to_value(), auth_data(37, vec![extension, hmac_secret])),
