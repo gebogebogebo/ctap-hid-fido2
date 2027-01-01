@@ -20,9 +20,9 @@ aws-lc-rs = ["dep:aws-lc-rs"]
 fips = ["aws-lc-rs", "aws-lc-rs/fips"]
 
 [dependencies]
-aes = { version = "0.9.3", features = ["zeroize"] }
-anyhow = "1.0.104"
-aws-lc-rs = { version = "1.19.0", optional = true }
+aes = { version = "0.9.4", features = ["zeroize"] }
+anyhow = "1.0.105"
+aws-lc-rs = { version = "1.20.0", optional = true }
 base64 = "0.23.1"
 cbc = { version = "0.2.1", features = ["zeroize"] }
 hex = "0.4.3"
@@ -33,7 +33,7 @@ ciborium = "0.2.2"
 strum = "0.28.0"
 strum_macros = "0.28.0"
 x509-parser = "0.18.1"
-zeroize = "1.9.1"
+zeroize = "1.9.2"
 
 
 [dependencies.hidapi]
@@ -42,10 +42,10 @@ default-features = false
 features=["linux-static-hidraw"]
 
 [dev-dependencies]
-clap = { version = "4.6.7", features = ["derive"] }
-env_logger = "0.11.11"
+clap = { version = "4.6.10", features = ["derive"] }
+env_logger = "0.11.13"
 log = "0.4.35"
-rpassword = "7.5.4"
+rpassword = "8.0.0"
 arboard = "3.7.0"
 colored = "3.1.1"
 
