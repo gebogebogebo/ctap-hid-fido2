@@ -180,9 +180,9 @@ This crate uses either **ring** or **aws-lc-rs** for cryptography. Choose one vi
 When using as a dependency:
 
 ```toml
-ctap-hid-fido2 = "3.5"   # default: ring
-ctap-hid-fido2 = { version = "3.5", default-features = false, features = ["aws-lc-rs"] }
-ctap-hid-fido2 = { version = "3.5", default-features = false, features = ["fips"] }
+ctap-hid-fido2 = "4.0"   # default: ring
+ctap-hid-fido2 = { version = "4.0", default-features = false, features = ["aws-lc-rs"] }
+ctap-hid-fido2 = { version = "4.0", default-features = false, features = ["fips"] }
 ```
 
 
