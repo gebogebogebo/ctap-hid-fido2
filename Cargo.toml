@@ -39,7 +39,7 @@ zeroize = "1.9.2"
 [dependencies.hidapi]
 version = "2.6.7"
 default-features = false
-features=["linux-static-hidraw"]
+features=["linux-native-basic-udev"]
 
 [dev-dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
