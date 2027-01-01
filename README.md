@@ -153,14 +153,14 @@ In Windows, the security key via HID cannot be accessed unless the executing exe
 
 #### raspberry Pi
 
-- **installing `libusb` and `libudev` package**
+- **installing the `pkg-config` and `libudev` packages**
 
 (The same may be true for Linux, such as Ubuntu)
 
-If you get the following error with the libusb-1.0 dependency and cannot build, you can solve the problem by doing the following.
+If the build fails with `Unable to find libudev`, install them as follows.
 
 ```sh
-sudo apt install -y libusb-1.0-0-dev libudev-dev
+sudo apt install -y pkg-config libudev-dev
 ```
 
 
