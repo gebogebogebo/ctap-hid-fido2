@@ -36,10 +36,10 @@ fn parse_cbor_authdata(
             if util_ciborium::is_text(key) {
                 let member = util_ciborium::cbor_value_to_str(key)?;
                 if member == Extension::HmacSecret(None).to_string() {
-                    if shared_secret.is_none() {
-                        // The output cannot be decrypted, so the extension is ignored.
+                    let Some(shared_secret) = shared_secret else {
+                        // hmac-secret was not requested, so the output cannot be decrypted.
                         continue;
-                    }
+                    };
 
                     // 12.5. HMAC Secret Extension (hmac-secret)
                     // https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-20210615.html#sctn-hmac-secret-extension
@@ -49,7 +49,7 @@ fn parse_cbor_authdata(
                     let hmac_secret = util_ciborium::cbor_value_as_bytes(val)?;
 
                     // decrypt hmac_secret -> output1
-                    let output1 = shared_secret.as_ref().unwrap().decrypt(hmac_secret)?;
+                    let output1 = shared_secret.decrypt(hmac_secret)?;
 
                     if output1.len() == 32 {
                         let mut hmac_secret_0 = Zeroizing::new([0u8; 32]);
@@ -83,7 +83,7 @@ fn parse_cbor_authdata(
 
 pub fn parse_cbor(
     bytes: &[u8],
-    shared_secret: Option<PinUvAuthSharedSecret>,
+    shared_secret: Option<&PinUvAuthSharedSecret>,
 ) -> Result<get_assertion_params::Assertion> {
     // Wiped if a later field of the reply is refused.
     let mut ass = Zeroizing::new(get_assertion_params::Assertion::default());
@@ -95,7 +95,7 @@ pub fn parse_cbor(
                 0x02 => {
                     if util_ciborium::is_bytes(val) {
                         let xs = util_ciborium::cbor_value_as_bytes(val)?;
-                        parse_cbor_authdata(xs, &mut ass, shared_secret.as_ref())?;
+                        parse_cbor_authdata(xs, &mut ass, shared_secret)?;
                     }
                 }
                 0x03 => ass.signature = util_ciborium::cbor_value_to_vec_u8(val)?,

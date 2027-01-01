@@ -3,7 +3,7 @@ pub mod get_assertion_params;
 pub(crate) mod get_assertion_response;
 pub(crate) mod get_next_assertion_command;
 use super::common::MAX_CREDENTIAL_COUNT;
-use crate::{ctaphid, hmac_ext::HmacExt, FidoKeyHid};
+use crate::{ctaphid, hmac_ext::HmacExt, pin_uv_auth_protocol::PinUvAuthSharedSecret, FidoKeyHid};
 use anyhow::{anyhow, Result};
 use get_assertion_params::{Assertion, Extension as Gext, GetAssertionArgs};
 pub use get_assertion_params::{Extension, GetAssertionArgsBuilder};
@@ -57,12 +57,14 @@ impl FidoKeyHid {
         // send & response
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
-        let ass = get_assertion_response::parse_cbor(
-            &response_cbor,
-            hmac_ext.map(|ext| ext.shared_secret),
-        )?;
+        // The later assertions continue the same request, so their hmac-secret outputs
+        // are encrypted with the same shared secret.
+        let shared_secret = hmac_ext.as_ref().map(|ext| &ext.shared_secret);
+        let ass = get_assertion_response::parse_cbor(&response_cbor, shared_secret)?;
 
-        collect_assertions(ass, credential_ids.len(), || get_next_assertion(self))
+        collect_assertions(ass, credential_ids.len(), || {
+            get_next_assertion(self, shared_secret)
+        })
     }
 
     /// Authentication command(with PIN , non Resident Key)
@@ -155,10 +157,13 @@ fn remaining_assertions(number_of_credentials: i32, allow_list: usize) -> Result
     }
 }
 
-fn get_next_assertion(device: &FidoKeyHid) -> Result<Assertion> {
+fn get_next_assertion(
+    device: &FidoKeyHid,
+    shared_secret: Option<&PinUvAuthSharedSecret>,
+) -> Result<Assertion> {
     let send_payload = get_next_assertion_command::create_payload();
     let response_cbor = ctaphid::ctaphid_cbor(device, &send_payload)?;
-    get_assertion_response::parse_cbor(&response_cbor, None)
+    get_assertion_response::parse_cbor(&response_cbor, shared_secret)
 }
 
 fn create_hmacext(device: &FidoKeyHid, extensions: Option<&Vec<Gext>>) -> Result<Option<HmacExt>> {
