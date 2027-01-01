@@ -7,6 +7,7 @@
   - `PublicKey::key_type` now depends on the curve too. A key on a curve that the library does not support is `Unknown`. It used to be reported as `Ecdsa256` or `Ed25519`.
   - Fixed `PublicKey::pem`. The PEM of an Ed25519 key had the header of a P-256 key, and the Base64 padding was missing, so OpenSSL could not read the PEM of a P-256 key. The PEM of an `Unknown` key is now empty.
   - `verify_attestation()` also accepts an attestation signed with ES384.
+- `verify_attestation()` returns `is_success: false` instead of panicking when the attestation has no certificate or a broken one.
 
 ### Ver 3.8.0
 - Addressed [issue #163](https://github.com/gebogebogebo/ctap-hid-fido2/issues/163).

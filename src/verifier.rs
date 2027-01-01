@@ -23,7 +23,10 @@ pub struct AttestationVerifyResult {
     pub credential_public_key: PublicKey,
 }
 
-/// Verify Atterstaion Object
+/// Verify Attestation Object
+///
+/// `is_success` is `false` if the attestation has no certificate or the certificate cannot be
+/// parsed.
 pub fn verify_attestation(
     rpid: &str,
     challenge: &[u8],
@@ -33,20 +36,14 @@ pub fn verify_attestation(
         return AttestationVerifyResult::default();
     }
 
-    let public_key_der = {
-        let res = X509Certificate::from_der(&attestation.attstmt_x5c[0]);
-        let cert = {
-            match res {
-                Ok((_rem, cert)) => {
-                    //assert!(rem.is_empty());
-                    //assert_eq!(cert.tbs_certificate.version, X509Version::V3);
-                    cert
-                }
-                _ => panic!("x509 parsing failed: {:?}", res),
-            }
-        };
-        cert.tbs_certificate.subject_pki.subject_public_key
+    // No certificate (e.g. self attestation) or a broken one: not verified.
+    let Some(x5c) = attestation.attstmt_x5c.first() else {
+        return AttestationVerifyResult::default();
     };
+    let Ok((_rem, cert)) = X509Certificate::from_der(x5c) else {
+        return AttestationVerifyResult::default();
+    };
+    let public_key_der = cert.tbs_certificate.subject_pki.subject_public_key;
 
     // The algorithm of the attestation key, not that of the credential.
     let key_type = match attestation.attstmt_alg {
@@ -233,17 +230,39 @@ mod tests {
         assert!(!verify_assertion(RPID, &key, CHALLENGE, &assertion()));
     }
 
-    #[test]
-    fn test_verify_attestation_with_p384_certificate() {
+    fn attestation(x5c: Vec<Vec<u8>>) -> make_credential_params::Attestation {
         let auth_data = hex::decode(AUTH_DATA).unwrap();
-        let attestation = make_credential_params::Attestation {
+        make_credential_params::Attestation {
             rpid_hash: auth_data[..32].to_vec(),
             auth_data,
             attstmt_alg: -35,
             attstmt_sig: hex::decode(ES384_SIG).unwrap(),
-            attstmt_x5c: vec![hex::decode(P384_CERT).unwrap()],
+            attstmt_x5c: x5c,
             ..Default::default()
-        };
+        }
+    }
+
+    #[test]
+    fn test_verify_attestation_without_certificate_fails() {
+        assert!(!verify_attestation(RPID, CHALLENGE, &attestation(vec![])).is_success);
+    }
+
+    #[test]
+    fn test_verify_attestation_with_broken_certificate_fails() {
+        let cert = hex::decode(P384_CERT).unwrap();
+        for len in 0..cert.len() {
+            let attestation = attestation(vec![cert[..len].to_vec()]);
+            assert!(
+                !verify_attestation(RPID, CHALLENGE, &attestation).is_success,
+                "len={}",
+                len
+            );
+        }
+    }
+
+    #[test]
+    fn test_verify_attestation_with_p384_certificate() {
+        let attestation = attestation(vec![hex::decode(P384_CERT).unwrap()]);
         assert!(verify_attestation(RPID, CHALLENGE, &attestation).is_success);
         assert!(!verify_attestation(RPID, b"tampered", &attestation).is_success);
     }
