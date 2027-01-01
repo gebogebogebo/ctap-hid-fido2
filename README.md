@@ -18,6 +18,7 @@ Authentication using FIDO2-compliant security keys (e.g. Yubikey) is possible.
 
 ## Version
 - [Version](README_Version.md)
+- **4.0.0** adds ES384 (P-384) and prefers it by default, in response to [NIST's new transition timelines](https://csrc.nist.gov/News/2026/accelerating-cryptographic-algorithm-transition).
 
 
 ## How to use Registration and Authentication
