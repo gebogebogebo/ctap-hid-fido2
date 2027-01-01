@@ -6,7 +6,7 @@ use crate::util;
 use crate::{ctapdef, ctaphid};
 use crate::{fidokey::pin::Permission::BioEnrollment, FidoKeyHid};
 use anyhow::Result;
-pub use bio_enrollment_command::SubCommand as BioCmd;
+use bio_enrollment_command::SubCommand as BioCmd;
 pub use bio_enrollment_params::*;
 
 impl FidoKeyHid {

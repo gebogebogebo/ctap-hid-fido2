@@ -1,12 +1,11 @@
 pub(crate) mod client_pin;
-mod client_pin_command;
-mod client_pin_response;
+pub(crate) mod client_pin_command;
+pub(crate) mod client_pin_response;
 use super::FidoKeyHid;
 use crate::ctaphid;
 use anyhow::Result;
+pub use client_pin_command::Permission;
 use client_pin_command::SubCommand as PinCmd;
-pub use client_pin_command::*;
-pub use client_pin_response::*;
 
 impl FidoKeyHid {
     /// Get PIN retry count

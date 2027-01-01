@@ -8,7 +8,7 @@ use crate::fidokey::get_assertion::get_assertion_response;
 use crate::fidokey::get_info::get_info_response;
 use crate::fidokey::large_blobs::large_blobs_response;
 use crate::fidokey::make_credential::make_credential_response;
-use crate::fidokey::pin;
+use crate::fidokey::pin::client_pin_response;
 use crate::util_ciborium::ToValue;
 use ciborium::value::Value;
 use std::process::Command;
@@ -39,15 +39,15 @@ fn parse_replies() {
     credential_management_response::parse_cbor(&unknown).unwrap();
     large_blobs_response::parse_cbor(&unknown).unwrap();
     // The member asked for is missing.
-    assert!(pin::parse_cbor_client_pin_get_pin_token(&unknown).is_err());
-    assert!(pin::parse_cbor_client_pin_get_keyagreement(&unknown).is_err());
+    assert!(client_pin_response::parse_cbor_client_pin_get_pin_token(&unknown).is_err());
+    assert!(client_pin_response::parse_cbor_client_pin_get_keyagreement(&unknown).is_err());
 
     // pinRetries and powerCycleState
     let retries = cbor(vec![
         (0x03.to_value(), 8.to_value()),
         (0x04.to_value(), false.to_value()),
     ]);
-    let retries = pin::parse_cbor_client_pin_get_retries(&retries).unwrap();
+    let retries = client_pin_response::parse_cbor_client_pin_get_retries(&retries).unwrap();
     assert_eq!(retries.retries, 8);
 
     let extension = ("unknown".to_value(), true.to_value());

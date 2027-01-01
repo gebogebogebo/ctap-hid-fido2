@@ -1,7 +1,6 @@
 use crate::ctaphid;
-use crate::fidokey::pin::{
-    create_payload, parse_cbor_client_pin_get_keyagreement, SubCommand as PinCmd,
-};
+use crate::fidokey::pin::client_pin_command::{create_payload, SubCommand as PinCmd};
+use crate::fidokey::pin::client_pin_response::parse_cbor_client_pin_get_keyagreement;
 use crate::pin_uv_auth_protocol::PinUvAuthSharedSecret;
 use crate::FidoKeyHid;
 use anyhow::Result;

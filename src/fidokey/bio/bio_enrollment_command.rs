@@ -8,7 +8,6 @@ use strum_macros::EnumProperty;
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, EnumProperty)]
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub enum SubCommand {
     #[strum(props(SubCommandId = "1"))]
     EnrollBegin(Option<u16>),

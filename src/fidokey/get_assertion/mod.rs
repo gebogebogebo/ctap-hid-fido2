@@ -1,7 +1,7 @@
-pub mod get_assertion_command;
+pub(crate) mod get_assertion_command;
 pub mod get_assertion_params;
-pub mod get_assertion_response;
-pub mod get_next_assertion_command;
+pub(crate) mod get_assertion_response;
+pub(crate) mod get_next_assertion_command;
 use super::common::MAX_CREDENTIAL_COUNT;
 use crate::{ctaphid, hmac_ext::HmacExt, FidoKeyHid};
 use anyhow::{anyhow, Result};
