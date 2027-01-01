@@ -25,6 +25,27 @@ let make_credential_args = MakeCredentialArgsBuilder::new(&rpid, &challenge)
   .build();
 ```
 
+- to choose the signature algorithm, call `key_type()`
+
+```rust
+let make_credential_args = MakeCredentialArgsBuilder::new(&rpid, &challenge)
+  .pin(pin)
+  .key_type(CredentialSupportedKeyType::Ecdsa384) // first choice
+  .key_type(CredentialSupportedKeyType::Ecdsa256) // second choice
+  .build();
+```
+
+| `CredentialSupportedKeyType` | Algorithm | COSE alg |
+|---|---|---|
+| `Ecdsa256` | ES256 (ECDSA with P-256 and SHA-256) | `-7` |
+| `Ed25519` | EdDSA with Ed25519 | `-8` |
+| `Ecdsa384` | ES384 (ECDSA with P-384 and SHA-384) | `-35` |
+
+- The authenticator uses the first key type in the list that it supports. If it supports none of them, registration fails.
+- If `key_type()` is not called, the list is `Ecdsa384`, `Ecdsa256`.
+- `algorithms` of [Get Info](README_Get_Info.md) shows what the authenticator supports.
+- `attestation.credential_publickey.key_type` shows which one was used. The server must be able to verify it.
+
 3. create `FidoKeyHid`
 
 ```rust
@@ -135,7 +156,7 @@ if is_success {
 - [with UV](https://github.com/gebogebogebo/ctap-hid-fido2/blob/4554732f4647b0bce0d7674c554a7a33dabf099a/examples/test-with-pin-non-rk/main.rs#L122-L170)
   - to use Yubikey bio for fingerprint authentication.
 - [with Key Type](https://github.com/gebogebogebo/ctap-hid-fido2/blob/4554732f4647b0bce0d7674c554a7a33dabf099a/examples/test-with-pin-non-rk/main.rs#L172-L230)
-  - Specify the algorithm(`Ecdsa256`/`Ed25519`).
+  - Specify the algorithm(`Ecdsa256`/`Ed25519`/`Ecdsa384`).
 
 
 - [with HMAC Secret Extension](https://github.com/gebogebogebo/ctap-hid-fido2/blob/4554732f4647b0bce0d7674c554a7a33dabf099a/examples/test-with-pin-non-rk/main.rs#L232-L315)

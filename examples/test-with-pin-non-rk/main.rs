@@ -195,6 +195,35 @@ fn builder_pattern_sample(device: &mut FidoKeyHid, rpid: &str, pin: &str) -> Res
         print_error_with_count(&format!("Error => {}\n", err), true);
     });
 
+    // The authenticator falls back to ES256 if it does not support ES384.
+    with_key_types(
+        device,
+        rpid,
+        pin,
+        vec![
+            CredentialSupportedKeyType::Ecdsa384,
+            CredentialSupportedKeyType::Ecdsa256,
+        ],
+    )
+    .unwrap_or_else(|err| {
+        print_error_with_count(&format!("Error => {}\n", err), true);
+    });
+
+    let es384 = ("alg".to_string(), "-35".to_string());
+    if device.get_info()?.algorithms.contains(&es384) {
+        with_key_types(
+            device,
+            rpid,
+            pin,
+            vec![CredentialSupportedKeyType::Ecdsa384],
+        )
+        .unwrap_or_else(|err| {
+            print_error_with_count(&format!("Error => {}\n", err), true);
+        });
+    } else {
+        print_info("This authenticator does not support ES384.");
+    }
+
     with_hmac(device, rpid, pin).unwrap_or_else(|err| {
         print_error_with_count(&format!("Error => {}\n", err), true);
     });
@@ -345,6 +374,10 @@ fn with_key_types(
 
     let attestation = device.make_credential_with_args(&make_credential_args)?;
     print_success("-- Register Success");
+    print_info(&format!(
+        "-- Created key type: {:?}",
+        attestation.credential_publickey.key_type
+    ));
     debug!("Attestation");
     debug!("{}", attestation);
 
@@ -659,7 +692,6 @@ fn legacy_pattern_sample(device: &FidoKeyHid, rpid: &str, pin: &str) -> Result<(
         },
     );
 
-    // Verify Assertion in Ed25519 is always false because it is not yet implemented
     legacy_with_key_type(device, rpid, pin, CredentialSupportedKeyType::Ed25519).unwrap_or_else(
         |err| {
             print_error_with_count(&format!("Error => {}\n", err), true);

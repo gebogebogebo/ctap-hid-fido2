@@ -85,12 +85,25 @@ impl Zeroize for Extension {
     }
 }
 
+/// The values are COSE algorithm identifiers.
 #[derive(Debug, Copy, Clone, Default)]
+#[non_exhaustive]
 pub enum CredentialSupportedKeyType {
+    /// ES256 (ECDSA with P-256 and SHA-256)
     #[default]
     Ecdsa256 = -7,
+    /// EdDSA with Ed25519
     Ed25519 = -8,
+    /// ES384 (ECDSA with P-384 and SHA-384)
+    Ecdsa384 = -35,
 }
+
+/// The key types requested when the caller specifies none, most preferred first.
+/// ES256 is for the authenticators that do not support ES384.
+pub(crate) const DEFAULT_KEY_TYPES: [CredentialSupportedKeyType; 2] = [
+    CredentialSupportedKeyType::Ecdsa384,
+    CredentialSupportedKeyType::Ecdsa256,
+];
 
 #[derive(Debug)]
 pub struct MakeCredentialArgs<'a> {
@@ -153,6 +166,10 @@ impl<'a> MakeCredentialArgsBuilder<'a> {
         self
     }
 
+    /// Adds a key type to request. Call it more than once to request several, most preferred
+    /// first: the authenticator uses the first one it supports.
+    ///
+    /// If it is never called, ES384 is requested first and then ES256.
     pub fn key_type(
         mut self,
         key_type: CredentialSupportedKeyType,
