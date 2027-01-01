@@ -16,7 +16,10 @@ impl FidoKeyHid {
             client_pin_command::create_payload(PinCmd::GetKeyAgreement, self.pin_protocol_version)?;
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
         let authenticator_key_agreement =
-            client_pin_response::parse_cbor_client_pin_get_keyagreement(&response_cbor)?;
+            client_pin_response::parse_cbor_client_pin_get_keyagreement(
+                &response_cbor,
+                self.enable_log,
+            )?;
         Ok(authenticator_key_agreement)
     }
 
@@ -48,8 +51,10 @@ impl FidoKeyHid {
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
         // get pin_token (enc)
-        let pin_token_enc =
-            client_pin_response::parse_cbor_client_pin_get_pin_token(&response_cbor)?;
+        let pin_token_enc = client_pin_response::parse_cbor_client_pin_get_pin_token(
+            &response_cbor,
+            self.enable_log,
+        )?;
 
         // pintoken -> dec(pintoken)
         shared_secret.decrypt_token(&pin_token_enc)
@@ -83,8 +88,10 @@ impl FidoKeyHid {
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
         // get pin_token (enc)
-        let pin_token_enc =
-            client_pin_response::parse_cbor_client_pin_get_pin_token(&response_cbor)?;
+        let pin_token_enc = client_pin_response::parse_cbor_client_pin_get_pin_token(
+            &response_cbor,
+            self.enable_log,
+        )?;
 
         // pintoken -> dec(pintoken)
         shared_secret.decrypt_token(&pin_token_enc)
@@ -101,8 +108,10 @@ impl FidoKeyHid {
             client_pin_command::create_payload(PinCmd::GetKeyAgreement, self.pin_protocol_version)?;
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
-        let key_agreement =
-            client_pin_response::parse_cbor_client_pin_get_keyagreement(&response_cbor)?;
+        let key_agreement = client_pin_response::parse_cbor_client_pin_get_keyagreement(
+            &response_cbor,
+            self.enable_log,
+        )?;
 
         let shared_secret = PinUvAuthSharedSecret::new(self.pin_protocol_version, &key_agreement)?;
 
@@ -140,8 +149,10 @@ impl FidoKeyHid {
             client_pin_command::create_payload(PinCmd::GetKeyAgreement, self.pin_protocol_version)?;
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
-        let key_agreement =
-            client_pin_response::parse_cbor_client_pin_get_keyagreement(&response_cbor)?;
+        let key_agreement = client_pin_response::parse_cbor_client_pin_get_keyagreement(
+            &response_cbor,
+            self.enable_log,
+        )?;
 
         let shared_secret = PinUvAuthSharedSecret::new(self.pin_protocol_version, &key_agreement)?;
 

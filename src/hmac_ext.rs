@@ -24,7 +24,8 @@ impl HmacExt {
         let send_payload = create_payload(PinCmd::GetKeyAgreement, device.pin_protocol_version)?;
         let response_cbor = ctaphid::ctaphid_cbor(device, &send_payload)?;
 
-        let key_agreement = parse_cbor_client_pin_get_keyagreement(&response_cbor)?;
+        let key_agreement =
+            parse_cbor_client_pin_get_keyagreement(&response_cbor, device.enable_log)?;
 
         let shared_secret =
             PinUvAuthSharedSecret::new(device.pin_protocol_version, &key_agreement)?;

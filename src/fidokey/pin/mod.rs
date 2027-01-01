@@ -16,7 +16,11 @@ impl FidoKeyHid {
         // The cid is obtained internally by ctaphid_cbor
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
-        let pin = client_pin_response::parse_cbor_client_pin_get_retries(&response_cbor)?;
+        let pin = client_pin_response::parse_cbor_client_pin_get_retries(
+            &response_cbor,
+            "getPinRetries",
+            self.enable_log,
+        )?;
 
         Ok(pin.retries)
     }
@@ -28,7 +32,11 @@ impl FidoKeyHid {
 
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
-        let pin = client_pin_response::parse_cbor_client_pin_get_retries(&response_cbor)?;
+        let pin = client_pin_response::parse_cbor_client_pin_get_retries(
+            &response_cbor,
+            "getUvRetries",
+            self.enable_log,
+        )?;
 
         Ok(pin.uv_retries)
     }

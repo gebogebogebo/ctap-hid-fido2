@@ -139,7 +139,7 @@ impl FidoKeyHid {
             println!("response(cbor) = {}", util::to_hex_str(&response_cbor));
         }
 
-        credential_management_response::parse_cbor(&response_cbor)
+        credential_management_response::parse_cbor(&response_cbor, self.enable_log)
     }
 }
 

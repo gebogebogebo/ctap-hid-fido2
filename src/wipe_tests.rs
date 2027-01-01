@@ -148,7 +148,7 @@ fn reply(encrypted: &[u8], rest: Vec<(Value, Value)>) -> Vec<u8> {
 
 /// Parses a reply and drops the shared secret, as at the end of a request.
 fn parse_and_drop(reply: &[u8], shared_secret: PinUvAuthSharedSecret) -> anyhow::Result<Assertion> {
-    parse_cbor(reply, Some(&shared_secret))
+    parse_cbor(reply, Some(&shared_secret), false)
 }
 
 fn outputs(assertion: &Assertion) -> Vec<u8> {
@@ -235,7 +235,7 @@ fn test_every_assertion_has_its_output() {
                 let encrypted = shared_secret.encrypt(output).unwrap();
                 reply(&encrypted, vec![(5.to_value(), 3.to_value())])
             });
-            let mut next = || parse_cbor(&replies.next().unwrap(), Some(&shared_secret));
+            let mut next = || parse_cbor(&replies.next().unwrap(), Some(&shared_secret), false);
             let first = next().unwrap();
             let assertions = collect_assertions(first, 0, next).unwrap();
             assert_eq!(assertions.iter().map(outputs).collect::<Vec<_>>(), expected);
@@ -498,7 +498,8 @@ fn test_make_credential_wipes_large_blob_key() {
         }
         let reply = cbor(map);
         // SAFETY: the parser and the attestation hold bytes copied from `reply`.
-        let (result, freed) = unsafe { freed_by(|| make_credential_response::parse_cbor(&reply)) };
+        let (result, freed) =
+            unsafe { freed_by(|| make_credential_response::parse_cbor(&reply, false)) };
         assert!(!holds(&freed, &key));
         assert_eq!(result.is_err(), refused);
         let Ok(mut attestation) = result else {
@@ -563,10 +564,10 @@ fn test_credential_management_wipes_large_blob_key() {
         // SAFETY: the parser and the credentials hold bytes copied from the replies.
         let (credentials, freed) = unsafe {
             freed_by(|| {
-                let first = credential_management_response::parse_cbor(&first).unwrap();
+                let first = credential_management_response::parse_cbor(&first, false).unwrap();
                 collect_credentials(first, || {
                     let reply = later.next().ok_or_else(|| anyhow::anyhow!("read error"))?;
-                    credential_management_response::parse_cbor(reply)
+                    credential_management_response::parse_cbor(reply, false)
                 })
                 .ok()
             })

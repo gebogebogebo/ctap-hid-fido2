@@ -28,6 +28,8 @@
 - Addressed [issue #169](https://github.com/gebogebogebo/ctap-hid-fido2/issues/169).
   - Fixed the missing `hmac-secret` output in the second and later assertions. When an authenticator holds several discoverable credentials for the same RP and `hmac-secret` is requested without a credential ID, every `Assertion` now contains its own output. Only the first one did.
   - Some older authenticators, such as the Security Key by Yubico (`1050:0120`), send the output of the first credential again with the later assertions. That output is wrong for them, so it is left out, and those assertions have no `hmac-secret` output, as before. To get it, call `get_assertion_with_args()` with the ID of that credential alone.
+- Addressed [issue #176](https://github.com/gebogebogebo/ctap-hid-fido2/issues/176).
+  - With `enable_log: true`, the library prints a line for each member or extension of an authenticator reply that it does not know, for example `- unknown member in getPinRetries response: 0x04`. The value is not in that line. With `enable_log: false`, nothing is printed, as in 3.8.0.
 
 ### Ver 3.8.0
 - Addressed [issue #163](https://github.com/gebogebogebo/ctap-hid-fido2/issues/163).
