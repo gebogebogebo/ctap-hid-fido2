@@ -1,4 +1,4 @@
-use super::make_credential_params::{CredentialSupportedKeyType, Extension};
+use super::make_credential_params::{CredentialSupportedKeyType, Extension, DEFAULT_KEY_TYPES};
 use crate::ctapdef;
 use crate::fidokey::common;
 use crate::util;
@@ -30,7 +30,7 @@ impl Params {
             rp_id: rp_id.to_string(),
             user_id,
             client_data_hash: util::create_clientdata_hash(challenge),
-            key_types: vec![CredentialSupportedKeyType::Ecdsa256],
+            key_types: DEFAULT_KEY_TYPES.to_vec(),
             ..Default::default()
         }
     }
