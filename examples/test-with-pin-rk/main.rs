@@ -469,11 +469,16 @@ fn with_hmac_secret_for_two_users(device: &FidoKeyHid, rpid: &str, pin: &str) ->
     print_section("----- with hmac-secret for two users -----");
 
     let hmac_secret = "hmac-secret".to_string();
-    if !device.get_info()?.extensions.contains(&hmac_secret) {
+    let info = device.get_info()?;
+    if !info.extensions.contains(&hmac_secret) {
         print_info("hmac-secret not supported, skipping test.");
         println!();
         return Ok(());
     }
+
+    // Some older authenticators send the output of the first user for the second one too, and
+    // the library leaves it out. Newer ones, which support protocol two, have to send the right one.
+    let may_be_missing = !info.pin_uv_auth_protocols.contains(&2);
 
     for (id, name) in [(b"hmac-1", "hmac 1"), (b"hmac-2", "hmac 2")] {
         print_step(&format!("- Register {}", name));
@@ -513,7 +518,7 @@ fn with_hmac_secret_for_two_users(device: &FidoKeyHid, rpid: &str, pin: &str) ->
 
     // Each output has to be the one that the same credential returns when it is asked for alone.
     let mut expected: Vec<(Vec<u8>, Vec<[u8; 32]>)> = vec![];
-    for (salts, assertion) in &assertions {
+    for (index, (salts, assertion)) in assertions.iter().enumerate() {
         let id = &assertion.credential_id;
         if !expected.iter().any(|(known, _)| known == id) {
             print_step(&format!("- Authenticate {} alone", assertion.user.name));
@@ -532,6 +537,8 @@ fn with_hmac_secret_for_two_users(device: &FidoKeyHid, rpid: &str, pin: &str) ->
         let found = hmac_secrets(&assertion.extensions);
         if outputs.len() == 2 && found == outputs[..*salts] {
             print_success(&format!("-- Verify {} Success", label));
+        } else if outputs.len() == 2 && found.is_empty() && index % 2 == 1 && may_be_missing {
+            print_success(&format!("-- Verify {} Success: left out", label));
         } else {
             print_error(&format!(
                 "-- ! Verify {} Failed: {} output(s)",
