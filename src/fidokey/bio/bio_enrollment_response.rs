@@ -1,8 +1,9 @@
 use super::bio_enrollment_params::{BioEnrollmentData, TemplateInfo};
+use crate::reply_log;
 use crate::util_ciborium;
 use anyhow::Result;
 
-pub(crate) fn parse_cbor(bytes: &[u8]) -> Result<BioEnrollmentData> {
+pub(crate) fn parse_cbor(bytes: &[u8], enable_log: bool) -> Result<BioEnrollmentData> {
     let mut data = BioEnrollmentData::default();
     let maps = util_ciborium::cbor_bytes_to_map(bytes)?;
     for (key, val) in &maps {
@@ -31,7 +32,7 @@ pub(crate) fn parse_cbor(bytes: &[u8]) -> Result<BioEnrollmentData> {
                     }
                 }
                 0x08 => data.max_template_friendly_name = util_ciborium::cbor_value_to_num(val)?,
-                _ => {}
+                member => reply_log::unknown_member(enable_log, "bioEnrollment", member),
             }
         }
     }

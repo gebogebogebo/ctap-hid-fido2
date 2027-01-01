@@ -3,11 +3,13 @@ use crate::public_key::PublicKey;
 use crate::public_key_credential_descriptor::PublicKeyCredentialDescriptor;
 use crate::public_key_credential_rp_entity::PublicKeyCredentialRpEntity;
 use crate::public_key_credential_user_entity::PublicKeyCredentialUserEntity;
+use crate::reply_log;
 use crate::util_ciborium;
 use anyhow::Result;
 
 pub(crate) fn parse_cbor(
     bytes: &[u8],
+    enable_log: bool,
 ) -> Result<credential_management_params::CredentialManagementData> {
     let mut data = credential_management_params::CredentialManagementData::default();
     let maps = util_ciborium::WipedMap::parse(bytes)?;
@@ -45,7 +47,7 @@ pub(crate) fn parse_cbor(
                 0x09 => data.total_credentials = util_ciborium::cbor_value_to_num(val)?,
                 0x0A => data.cred_protect = util_ciborium::cbor_value_to_num(val)?,
                 0x0B => data.large_blob_key = util_ciborium::cbor_value_to_vec_u8(val)?,
-                _ => {}
+                member => reply_log::unknown_member(enable_log, "credentialManagement", member),
             }
         }
     }

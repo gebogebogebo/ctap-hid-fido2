@@ -54,7 +54,7 @@ impl FidoKeyHid {
         // send & response
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
-        let att = make_credential_response::parse_cbor(&response_cbor)?;
+        let att = make_credential_response::parse_cbor(&response_cbor, self.enable_log)?;
         Ok(att)
     }
 

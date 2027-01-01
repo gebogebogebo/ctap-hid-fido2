@@ -75,7 +75,7 @@ impl FidoKeyHid {
     pub fn get_info(&self) -> Result<get_info_params::Info> {
         let send_payload = get_info_command::create_payload();
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
-        let info = get_info_response::parse_cbor(&response_cbor)?;
+        let info = get_info_response::parse_cbor(&response_cbor, self.enable_log)?;
         Ok(info)
     }
 
@@ -134,7 +134,7 @@ mod tests {
     fn test_get_info_response_parse_cbor_yubikey_bio() {
         let hex_data = "B30184665532465F5632684649444F5F325F306C4649444F5F325F315F505245684649444F5F325F3102856B6372656450726F746563746B686D61632D7365637265746C6C61726765426C6F624B65796863726564426C6F626C6D696E50696E4C656E6774680350D8522D9F575B486688A9BA99FA02F35B04B062726BF5627570F5627576F564706C6174F4677576546F6B656EF568616C776179735576F568637265644D676D74F569617574686E72436667F56962696F456E726F6C6CF569636C69656E7450696EF56A6C61726765426C6F6273F56E70696E557641757468546F6B656EF56F7365744D696E50494E4C656E677468F5706D616B654372656455764E6F74527164F47563726564656E7469616C4D676D7450726576696577F5781B75736572566572696669636174696F6E4D676D7450726576696577F5051904B00682020107080818800981637573620A82A263616C672664747970656A7075626C69632D6B6579A263616C672764747970656A7075626C69632D6B65790B1904000CF40D040E1A000505060F18201001110312021415";
         let bytes = hex::decode(hex_data).unwrap();
-        let info = get_info_response::parse_cbor(&bytes).unwrap();
+        let info = get_info_response::parse_cbor(&bytes, false).unwrap();
 
         assert_eq!(
             info.versions,
@@ -211,7 +211,7 @@ mod tests {
     fn test_get_info_response_parse_cbor_2() {
         let hex_data = "AA0183665532465F5632684649444F5F325F30684649444F5F325F3102836B6372656450726F746563746B686D61632D73656372657471746869726450617274795061796D656E740350EC99DB19CD1F4C06A2A9940F17A6A30B04A862726BF5627570F564706C6174F468637265644D676D74F569636C69656E7450696EF56A6C61726765426C6F6273F46E70696E557641757468546F6B656EF5706D616B654372656455764E6F74527164F505190C0006820201070A0818FF0982636E6663637573621682667061636B6564646E6F6E65";
         let bytes = hex::decode(hex_data).unwrap();
-        let info = get_info_response::parse_cbor(&bytes).unwrap();
+        let info = get_info_response::parse_cbor(&bytes, false).unwrap();
 
         assert_eq!(info.versions, vec!["U2F_V2", "FIDO_2_0", "FIDO_2_1"]);
         assert_eq!(
@@ -299,7 +299,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::ser::into_writer(&map, &mut bytes).unwrap();
 
-        let info = get_info_response::parse_cbor(&bytes).unwrap();
+        let info = get_info_response::parse_cbor(&bytes, false).unwrap();
 
         assert_eq!(info.certifications, vec![("FIDO_CERTIFIED".to_string(), 1)]);
         assert_eq!(info.vendor_prototype_config_commands, vec![1, 2]);
@@ -375,7 +375,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::ser::into_writer(&map, &mut bytes).unwrap();
 
-        let info = get_info_response::parse_cbor(&bytes).unwrap();
+        let info = get_info_response::parse_cbor(&bytes, false).unwrap();
 
         // Fields parsed before/around the malformed ones still come through.
         assert_eq!(info.versions, vec!["FIDO_2_1"]);
@@ -434,7 +434,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::ser::into_writer(&map, &mut bytes).unwrap();
 
-        let info = get_info_response::parse_cbor(&bytes).unwrap();
+        let info = get_info_response::parse_cbor(&bytes, false).unwrap();
 
         // Fields parsed alongside the out-of-range ones still come through.
         assert_eq!(info.versions, vec!["FIDO_2_1"]);

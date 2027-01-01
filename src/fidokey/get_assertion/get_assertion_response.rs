@@ -3,6 +3,7 @@ use super::get_assertion_params::Extension;
 use crate::auth_data::{take, take_array, Flags};
 use crate::pin_uv_auth_protocol::PinUvAuthSharedSecret;
 use crate::public_key_credential_user_entity::PublicKeyCredentialUserEntity;
+use crate::reply_log;
 use crate::util_ciborium;
 use anyhow::Result;
 use zeroize::Zeroizing;
@@ -11,6 +12,7 @@ fn parse_cbor_authdata(
     authdata: &[u8],
     ass: &mut get_assertion_params::Assertion,
     shared_secret: Option<&PinUvAuthSharedSecret>,
+    enable_log: bool,
 ) -> Result<()> {
     // copy
     ass.auth_data = authdata.to_vec();
@@ -74,6 +76,8 @@ fn parse_cbor_authdata(
                     let cred_blob = util_ciborium::cbor_value_to_vec_u8(val)?;
                     ass.extensions
                         .push(Extension::CredBlob((None, Some(cred_blob))));
+                } else {
+                    reply_log::unknown_extension(enable_log, "getAssertion", &member);
                 }
             }
         }
@@ -84,6 +88,7 @@ fn parse_cbor_authdata(
 pub fn parse_cbor(
     bytes: &[u8],
     shared_secret: Option<&PinUvAuthSharedSecret>,
+    enable_log: bool,
 ) -> Result<get_assertion_params::Assertion> {
     // Wiped if a later field of the reply is refused.
     let mut ass = Zeroizing::new(get_assertion_params::Assertion::default());
@@ -95,7 +100,7 @@ pub fn parse_cbor(
                 0x02 => {
                     if util_ciborium::is_bytes(val) {
                         let xs = util_ciborium::cbor_value_as_bytes(val)?;
-                        parse_cbor_authdata(xs, &mut ass, shared_secret)?;
+                        parse_cbor_authdata(xs, &mut ass, shared_secret, enable_log)?;
                     }
                 }
                 0x03 => ass.signature = util_ciborium::cbor_value_to_vec_u8(val)?,
@@ -112,7 +117,7 @@ pub fn parse_cbor(
                     ass.extensions
                         .push(Extension::LargeBlobKey((None, Some(lbk))));
                 }
-                _ => {}
+                member => reply_log::unknown_member(enable_log, "getAssertion", member),
             }
         }
     }
@@ -128,7 +133,7 @@ mod tests {
         let mut reply = Vec::new();
         let map = vec![(2.to_value(), auth_data.to_vec().to_value())];
         ciborium::ser::into_writer(&map.to_value(), &mut reply)?;
-        parse_cbor(&reply, None)
+        parse_cbor(&reply, None, false)
     }
 
     #[test]

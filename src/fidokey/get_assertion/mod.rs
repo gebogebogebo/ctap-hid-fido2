@@ -65,7 +65,8 @@ impl FidoKeyHid {
         // The later assertions continue the same request, so their hmac-secret outputs
         // are encrypted with the same shared secret.
         let shared_secret = hmac_ext.as_ref().map(|ext| &ext.shared_secret);
-        let ass = get_assertion_response::parse_cbor(&response_cbor, shared_secret)?;
+        let ass =
+            get_assertion_response::parse_cbor(&response_cbor, shared_secret, self.enable_log)?;
 
         let mut assertions = collect_assertions(ass, credential_ids.len(), || {
             get_next_assertion(self, shared_secret)
@@ -209,7 +210,7 @@ fn get_next_assertion(
 ) -> Result<Assertion> {
     let send_payload = get_next_assertion_command::create_payload();
     let response_cbor = ctaphid::ctaphid_cbor(device, &send_payload)?;
-    get_assertion_response::parse_cbor(&response_cbor, shared_secret)
+    get_assertion_response::parse_cbor(&response_cbor, shared_secret, device.enable_log)
 }
 
 fn create_hmacext(device: &FidoKeyHid, extensions: Option<&Vec<Gext>>) -> Result<Option<HmacExt>> {
