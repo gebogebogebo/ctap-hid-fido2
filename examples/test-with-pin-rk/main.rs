@@ -188,6 +188,10 @@ fn discoverable_credentials(device: &FidoKeyHid, rpid: &str, pin: &str) -> Resul
 
     let attestation = device.make_credential_with_args(&make_credential_args)?;
     print_success("-- Register Success");
+    print_info(&format!(
+        "-- Created key type: {:?}",
+        attestation.credential_publickey.key_type
+    ));
     debug!("Attestation");
     debug!("{}", attestation);
 
@@ -262,6 +266,10 @@ fn with_cred_blob_ex(device: &FidoKeyHid, rpid: &str, pin: &str) -> Result<()> {
 
     let attestation = device.make_credential_with_args(&make_credential_args)?;
     print_success("-- Register Success");
+    print_info(&format!(
+        "-- Created key type: {:?}",
+        attestation.credential_publickey.key_type
+    ));
     let find = attestation
         .extensions
         .iter()
@@ -382,6 +390,10 @@ fn with_large_blob_key(device: &FidoKeyHid, rpid: &str, pin: &str) -> Result<()>
 
     let attestation = device.make_credential_with_args(&make_credential_args)?;
     print_success("-- Register Success");
+    print_info(&format!(
+        "-- Created key type: {:?}",
+        attestation.credential_publickey.key_type
+    ));
     let find = attestation
         .extensions
         .iter()
@@ -490,8 +502,12 @@ fn with_hmac_secret_for_two_users(device: &FidoKeyHid, rpid: &str, pin: &str) ->
             .resident_key()
             .extensions(&[Mext::HmacSecret(Some(true))])
             .build();
-        device.make_credential_with_args(&make_credential_args)?;
+        let attestation = device.make_credential_with_args(&make_credential_args)?;
         print_success("-- Register Success");
+        print_info(&format!(
+            "-- Created key type: {:?}",
+            attestation.credential_publickey.key_type
+        ));
     }
 
     let one_salt = Gext::create_hmac_secret_from_string("this is test-1");
@@ -574,6 +590,10 @@ fn legacy_discoverable_credentials(device: &FidoKeyHid, rpid: &str, pin: &str) -
     let attestation = device.make_credential_rk(rpid, &challenge, Some(pin), &user_entity)?;
 
     print_success("-- Register Success");
+    print_info(&format!(
+        "-- Created key type: {:?}",
+        attestation.credential_publickey.key_type
+    ));
     debug!("Attestation");
     debug!("{}", attestation);
 
