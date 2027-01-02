@@ -46,6 +46,10 @@ impl fmt::Display for Attestation {
             .append("- sign_count", &self.sign_count)
             .appenh("- aaguid", &self.aaguid)
             .append("- credential_descriptor", &self.credential_descriptor)
+            .append(
+                "- key_type",
+                &format!("{:?}", self.credential_publickey.key_type),
+            )
             .append("- credential_publickey", &self.credential_publickey)
             .append("- attstmt_alg", &self.attstmt_alg)
             .appenh("- attstmt_sig", &self.attstmt_sig)
