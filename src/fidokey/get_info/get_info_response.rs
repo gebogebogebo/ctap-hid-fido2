@@ -1,8 +1,9 @@
 use super::get_info_params;
+use crate::reply_log;
 use crate::util_ciborium;
 use anyhow::Result;
 
-pub fn parse_cbor(bytes: &[u8]) -> Result<get_info_params::Info> {
+pub fn parse_cbor(bytes: &[u8], enable_log: bool) -> Result<get_info_params::Info> {
     let mut info = get_info_params::Info::default();
 
     let map = util_ciborium::cbor_bytes_to_map(bytes)?;
@@ -104,7 +105,7 @@ pub fn parse_cbor(bytes: &[u8]) -> Result<get_info_params::Info> {
                 info.authenticator_config_commands =
                     util_ciborium::cbor_value_to_vec_num(val).unwrap_or_default()
             }
-            _ => {}
+            member => reply_log::unknown_member(enable_log, "getInfo", member),
         }
     }
 

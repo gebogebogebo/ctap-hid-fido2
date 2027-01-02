@@ -18,6 +18,7 @@ Authentication using FIDO2-compliant security keys (e.g. Yubikey) is possible.
 
 ## Version
 - [Version](README_Version.md)
+- **4.0.0** adds ES384 (P-384) and prefers it by default, in response to [NIST's new transition timelines](https://csrc.nist.gov/News/2026/accelerating-cryptographic-algorithm-transition).
 
 
 ## How to use Registration and Authentication
@@ -112,17 +113,20 @@ pub fn get_input_with_message(message: &str) -> String {
 
 - Implements FIDO2 CTAP 2.0 & 2.1 & 2.2(HID)
 - [Client to Authenticator Protocol (CTAP)](https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-20210615.html)
-- Supported FIDO key
-  - [Yubikey Bio](https://www.yubico.com/products/yubikey-bio-series/)
-  - [Yubikey](https://www.yubico.com/products/)
-    - Supports [YubiKey firmware 5.8](https://docs.yubico.com/hardware/yubikey/yk-tech-manual/yk5-firmware-5.8.html)
-  - FEITIAN ePass FIDO(A4B)
-  - FEITIAN BioPass K27 USB Security Key
-  - FEITIAN AllinPass FIDO2 K33
-  - [SoloKey](https://github.com/solokeys/solo)
-  - [Nitrokey FIDO2](https://www.nitrokey.com/)
-  - [OpenSK](https://github.com/google/OpenSK)
-  - Idem Key
+- FIDO keys
+  - The library is not limited to specific models. It finds any FIDO2 security key connected over USB HID.
+  - Tested before each release:
+    - [YubiKey Bio](https://www.yubico.com/products/yubikey-bio-series/) (firmware 5.5)
+    - [YubiKey 5 Series](https://www.yubico.com/products/) (firmware 5.7 and [5.8](https://docs.yubico.com/hardware/yubikey/yk-tech-manual/yk5-firmware-5.8.html))
+    - Security Key by Yubico (an older model without Ed25519 and ES384)
+  - Worked with earlier versions, but not tested recently:
+    - FEITIAN ePass FIDO (A4B), BioPass K27 and AllinPass FIDO2 K33
+    - [SoloKey](https://github.com/solokeys/solo)
+    - [Nitrokey FIDO2](https://www.nitrokey.com/)
+    - [OpenSK](https://github.com/google/OpenSK)
+    - Idem Key
+  - Available features depend on the key. Check them with [Get Info](README_Get_Info.md).
+  - If you try another key, please report the result in an [issue](https://github.com/gebogebogebo/ctap-hid-fido2/issues).
 
 
 
@@ -150,14 +154,14 @@ In Windows, the security key via HID cannot be accessed unless the executing exe
 
 #### raspberry Pi
 
-- **installing `libusb` and `libudev` package**
+- **installing the `pkg-config` and `libudev` packages**
 
 (The same may be true for Linux, such as Ubuntu)
 
-If you get the following error with the libusb-1.0 dependency and cannot build, you can solve the problem by doing the following.
+If the build fails with `Unable to find libudev`, install them as follows.
 
 ```sh
-sudo apt install -y libusb-1.0-0-dev libudev-dev
+sudo apt install -y pkg-config libudev-dev
 ```
 
 
@@ -180,9 +184,9 @@ This crate uses either **ring** or **aws-lc-rs** for cryptography. Choose one vi
 When using as a dependency:
 
 ```toml
-ctap-hid-fido2 = "3.5"   # default: ring
-ctap-hid-fido2 = { version = "3.5", default-features = false, features = ["aws-lc-rs"] }
-ctap-hid-fido2 = { version = "3.5", default-features = false, features = ["fips"] }
+ctap-hid-fido2 = "4.0"   # default: ring
+ctap-hid-fido2 = { version = "4.0", default-features = false, features = ["aws-lc-rs"] }
+ctap-hid-fido2 = { version = "4.0", default-features = false, features = ["fips"] }
 ```
 
 

@@ -11,18 +11,19 @@ use anyhow::{anyhow, Result};
 use zeroize::Zeroizing;
 
 impl FidoKeyHid {
-    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
-    pub fn get_authenticator_key_agreement(&self) -> Result<cose::CoseKey> {
+    pub(crate) fn get_authenticator_key_agreement(&self) -> Result<cose::CoseKey> {
         let send_payload =
             client_pin_command::create_payload(PinCmd::GetKeyAgreement, self.pin_protocol_version)?;
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
         let authenticator_key_agreement =
-            client_pin_response::parse_cbor_client_pin_get_keyagreement(&response_cbor)?;
+            client_pin_response::parse_cbor_client_pin_get_keyagreement(
+                &response_cbor,
+                self.enable_log,
+            )?;
         Ok(authenticator_key_agreement)
     }
 
-    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
-    pub fn create_pin_auth(&self, pin: &str, client_data_hash: &[u8]) -> Result<Vec<u8>> {
+    pub(crate) fn create_pin_auth(&self, pin: &str, client_data_hash: &[u8]) -> Result<Vec<u8>> {
         let pin_token = self.get_pin_token(pin)?;
 
         compute_pin_uv_auth_param(&pin_token.key, client_data_hash, self.pin_protocol_version)
@@ -50,8 +51,10 @@ impl FidoKeyHid {
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
         // get pin_token (enc)
-        let pin_token_enc =
-            client_pin_response::parse_cbor_client_pin_get_pin_token(&response_cbor)?;
+        let pin_token_enc = client_pin_response::parse_cbor_client_pin_get_pin_token(
+            &response_cbor,
+            self.enable_log,
+        )?;
 
         // pintoken -> dec(pintoken)
         shared_secret.decrypt_token(&pin_token_enc)
@@ -85,18 +88,16 @@ impl FidoKeyHid {
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
         // get pin_token (enc)
-        let pin_token_enc =
-            client_pin_response::parse_cbor_client_pin_get_pin_token(&response_cbor)?;
+        let pin_token_enc = client_pin_response::parse_cbor_client_pin_get_pin_token(
+            &response_cbor,
+            self.enable_log,
+        )?;
 
         // pintoken -> dec(pintoken)
         shared_secret.decrypt_token(&pin_token_enc)
     }
 
-    #[deprecated(
-        since = "3.8.0",
-        note = "Use `set_new_pin` instead. This method will be private in 4.0.0."
-    )]
-    pub fn set_new_pin_cmd(&self, pin: &str) -> Result<()> {
+    pub(crate) fn set_new_pin_cmd(&self, pin: &str) -> Result<()> {
         if pin.is_empty() {
             return Err(anyhow!("new pin not set"));
         }
@@ -107,8 +108,10 @@ impl FidoKeyHid {
             client_pin_command::create_payload(PinCmd::GetKeyAgreement, self.pin_protocol_version)?;
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
-        let key_agreement =
-            client_pin_response::parse_cbor_client_pin_get_keyagreement(&response_cbor)?;
+        let key_agreement = client_pin_response::parse_cbor_client_pin_get_keyagreement(
+            &response_cbor,
+            self.enable_log,
+        )?;
 
         let shared_secret = PinUvAuthSharedSecret::new(self.pin_protocol_version, &key_agreement)?;
 
@@ -131,11 +134,7 @@ impl FidoKeyHid {
         Ok(())
     }
 
-    #[deprecated(
-        since = "3.8.0",
-        note = "Use `change_pin` instead. This method will be private in 4.0.0."
-    )]
-    pub fn change_pin_cmd(&self, current_pin: &str, new_pin: &str) -> Result<()> {
+    pub(crate) fn change_pin_cmd(&self, current_pin: &str, new_pin: &str) -> Result<()> {
         if current_pin.is_empty() {
             return Err(anyhow!("current pin not set"));
         }
@@ -150,8 +149,10 @@ impl FidoKeyHid {
             client_pin_command::create_payload(PinCmd::GetKeyAgreement, self.pin_protocol_version)?;
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
-        let key_agreement =
-            client_pin_response::parse_cbor_client_pin_get_keyagreement(&response_cbor)?;
+        let key_agreement = client_pin_response::parse_cbor_client_pin_get_keyagreement(
+            &response_cbor,
+            self.enable_log,
+        )?;
 
         let shared_secret = PinUvAuthSharedSecret::new(self.pin_protocol_version, &key_agreement)?;
 

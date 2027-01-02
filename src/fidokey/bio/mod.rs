@@ -6,7 +6,7 @@ use crate::util;
 use crate::{ctapdef, ctaphid};
 use crate::{fidokey::pin::Permission::BioEnrollment, FidoKeyHid};
 use anyhow::Result;
-pub use bio_enrollment_command::SubCommand as BioCmd;
+use bio_enrollment_command::SubCommand as BioCmd;
 pub use bio_enrollment_params::*;
 
 impl FidoKeyHid {
@@ -188,7 +188,7 @@ impl FidoKeyHid {
             println!("response(cbor) = {}", util::to_hex_str(&response_cbor));
         }
 
-        let ret = bio_enrollment_response::parse_cbor(&response_cbor)?;
+        let ret = bio_enrollment_response::parse_cbor(&response_cbor, self.enable_log)?;
         Ok(ret)
     }
 

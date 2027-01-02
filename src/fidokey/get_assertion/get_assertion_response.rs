@@ -3,6 +3,7 @@ use super::get_assertion_params::Extension;
 use crate::auth_data::{take, take_array, Flags};
 use crate::pin_uv_auth_protocol::PinUvAuthSharedSecret;
 use crate::public_key_credential_user_entity::PublicKeyCredentialUserEntity;
+use crate::reply_log;
 use crate::util_ciborium;
 use anyhow::Result;
 use zeroize::Zeroizing;
@@ -11,6 +12,7 @@ fn parse_cbor_authdata(
     authdata: &[u8],
     ass: &mut get_assertion_params::Assertion,
     shared_secret: Option<&PinUvAuthSharedSecret>,
+    enable_log: bool,
 ) -> Result<()> {
     // copy
     ass.auth_data = authdata.to_vec();
@@ -36,10 +38,10 @@ fn parse_cbor_authdata(
             if util_ciborium::is_text(key) {
                 let member = util_ciborium::cbor_value_to_str(key)?;
                 if member == Extension::HmacSecret(None).to_string() {
-                    if shared_secret.is_none() {
-                        // The output cannot be decrypted, so the extension is ignored.
+                    let Some(shared_secret) = shared_secret else {
+                        // hmac-secret was not requested, so the output cannot be decrypted.
                         continue;
-                    }
+                    };
 
                     // 12.5. HMAC Secret Extension (hmac-secret)
                     // https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-20210615.html#sctn-hmac-secret-extension
@@ -49,7 +51,7 @@ fn parse_cbor_authdata(
                     let hmac_secret = util_ciborium::cbor_value_as_bytes(val)?;
 
                     // decrypt hmac_secret -> output1
-                    let output1 = shared_secret.as_ref().unwrap().decrypt(hmac_secret)?;
+                    let output1 = shared_secret.decrypt(hmac_secret)?;
 
                     if output1.len() == 32 {
                         let mut hmac_secret_0 = Zeroizing::new([0u8; 32]);
@@ -74,6 +76,8 @@ fn parse_cbor_authdata(
                     let cred_blob = util_ciborium::cbor_value_to_vec_u8(val)?;
                     ass.extensions
                         .push(Extension::CredBlob((None, Some(cred_blob))));
+                } else {
+                    reply_log::unknown_extension(enable_log, "getAssertion", &member);
                 }
             }
         }
@@ -81,10 +85,10 @@ fn parse_cbor_authdata(
     Ok(())
 }
 
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn parse_cbor(
     bytes: &[u8],
-    shared_secret: Option<PinUvAuthSharedSecret>,
+    shared_secret: Option<&PinUvAuthSharedSecret>,
+    enable_log: bool,
 ) -> Result<get_assertion_params::Assertion> {
     // Wiped if a later field of the reply is refused.
     let mut ass = Zeroizing::new(get_assertion_params::Assertion::default());
@@ -96,7 +100,7 @@ pub fn parse_cbor(
                 0x02 => {
                     if util_ciborium::is_bytes(val) {
                         let xs = util_ciborium::cbor_value_as_bytes(val)?;
-                        parse_cbor_authdata(xs, &mut ass, shared_secret.as_ref())?;
+                        parse_cbor_authdata(xs, &mut ass, shared_secret, enable_log)?;
                     }
                 }
                 0x03 => ass.signature = util_ciborium::cbor_value_to_vec_u8(val)?,
@@ -113,7 +117,7 @@ pub fn parse_cbor(
                     ass.extensions
                         .push(Extension::LargeBlobKey((None, Some(lbk))));
                 }
-                _ => {}
+                member => reply_log::unknown_member(enable_log, "getAssertion", member),
             }
         }
     }
@@ -129,7 +133,7 @@ mod tests {
         let mut reply = Vec::new();
         let map = vec![(2.to_value(), auth_data.to_vec().to_value())];
         ciborium::ser::into_writer(&map.to_value(), &mut reply)?;
-        parse_cbor(&reply, None)
+        parse_cbor(&reply, None, false)
     }
 
     #[test]

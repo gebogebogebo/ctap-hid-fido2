@@ -1,4 +1,39 @@
 ## Version
+### Ver 4.0.0
+**Highlight: response to NIST's new transition timelines.** On December 30, 2026, NIST [deprecated elliptic-curve cryptography on curves smaller than 384 bits](https://csrc.nist.gov/News/2026/accelerating-cryptographic-algorithm-transition), including P-256 and Ed25519. After December 31, 2027, these curves are disallowed, except for verifying signatures and recomputing keys for information that is already protected. This release therefore adds ES384 (P-384) and requests it first by default. P-384 is an interim step: NIST will deprecate it after December 31, 2028. This library does not support post-quantum signatures yet.
+
+- Addressed [issue #170](https://github.com/gebogebogebo/ctap-hid-fido2/issues/170).
+  - Added ES384 (ECDSA with P-384 and SHA-384): `CredentialSupportedKeyType::Ecdsa384` and `PublicKeyType::Ecdsa384`.
+  - **Breaking change: new default.** If `key_type()` is not called, ES384 is requested first and then ES256. It used to be ES256 only. This also applies to `make_credential()`, `make_credential_rk()` and `make_credential_with_extensions()`, which have no argument for the key type. An authenticator that supports ES384 now creates an ES384 credential, so check that your server can verify ES384 and can store a 97-byte public key (65 bytes for ES256). Existing credentials are not affected. To keep the previous behavior, call `.key_type(CredentialSupportedKeyType::Ecdsa256)`.
+  - **Breaking change: enums.** `CredentialSupportedKeyType` and `PublicKeyType` are now `#[non_exhaustive]`. A `match` on them needs a `_` arm.
+  - `PublicKey::key_type` now depends on the curve too. A key on a curve that the library does not support is `Unknown`. It used to be reported as `Ecdsa256` or `Ed25519`.
+  - Fixed `PublicKey::pem`. The PEM of an Ed25519 key had the header of a P-256 key, and the Base64 padding was missing, so OpenSSL could not read the PEM of a P-256 key. The PEM of an `Unknown` key is now empty.
+  - `verify_attestation()` also accepts an attestation signed with ES384.
+- The `Display` output of `Attestation` now has a `key_type` line, for example `Ecdsa384`.
+- `verify_attestation()` returns `is_success: false` instead of panicking when the attestation has no certificate or a broken one.
+- Addressed [issue #172](https://github.com/gebogebogebo/ctap-hid-fido2/issues/172).
+  - Dependency Updates.
+  - Ran `cargo audit`: no advisories in the dependency tree.
+- Addressed [issue #165](https://github.com/gebogebogebo/ctap-hid-fido2/issues/165).
+  - **Breaking change: internal items are private.** The 40 functions, methods and types deprecated in 3.8.0 can no longer be used from another crate. If your code compiles with 3.8.0 without deprecation warnings, this does not affect it. Otherwise:
+
+    | Used until 3.8.0 | In 4.0.0 |
+    |---|---|
+    | `FidoKeyHid::set_new_pin_cmd` | `FidoKeyHid::set_new_pin` |
+    | `FidoKeyHid::change_pin_cmd` | `FidoKeyHid::change_pin` |
+    | `bio::TemplateInfo::new` | A struct literal: `TemplateInfo { template_id, template_friendly_name }` |
+    | `PublicKey::new` | `PublicKey::with_der`, if you have the key as bytes instead of CBOR |
+    | `create_payload*`, `parse_cbor*` and the types they use | `FidoKeyHid` methods such as `make_credential_with_args` and `get_assertion_with_args`, which build the request and parse the reply |
+    | The other items | No replacement. If your code needs one of them, please open an issue |
+
+  - The modules that only held these items are private too: `fidokey::common`, and the `*_command` and `*_response` modules. So are `util_ciborium` and `fidokey::authenticator_config`, which had no public items.
+  - **Breaking change:** removed `get_assertion_with_extensios()`, the misspelled method deprecated in 3.6.0. Use `get_assertion_with_extensions()`. The arguments and the result are the same.
+- Addressed [issue #169](https://github.com/gebogebogebo/ctap-hid-fido2/issues/169).
+  - Fixed the missing `hmac-secret` output in the second and later assertions. When an authenticator holds several discoverable credentials for the same RP and `hmac-secret` is requested without a credential ID, every `Assertion` now contains its own output. Only the first one did.
+  - Some older authenticators, such as the Security Key by Yubico (`1050:0120`), send the output of the first credential again with the later assertions. That output is wrong for them, so it is left out, and those assertions have no `hmac-secret` output, as before. To get it, call `get_assertion_with_args()` with the ID of that credential alone.
+- Addressed [issue #176](https://github.com/gebogebogebo/ctap-hid-fido2/issues/176).
+  - With `enable_log: true`, the library prints a line for each member or extension of an authenticator reply that it does not know, for example `- unknown member in getPinRetries response: 0x04`. The value is not in that line. With `enable_log: false`, nothing is printed, as in 3.8.0.
+
 ### Ver 3.8.0
 - Addressed [issue #163](https://github.com/gebogebogebo/ctap-hid-fido2/issues/163).
   - Deprecated 40 functions, methods and types that are only meant for internal CTAP processing. They will be private in 4.0.0. Code that uses them still compiles, with a deprecation warning. If your code needs one of them, please open an issue before 4.0.0.

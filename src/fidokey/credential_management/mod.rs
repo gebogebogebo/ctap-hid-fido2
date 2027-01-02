@@ -1,6 +1,6 @@
-pub mod credential_management_command;
+pub(crate) mod credential_management_command;
 pub mod credential_management_params;
-pub mod credential_management_response;
+pub(crate) mod credential_management_response;
 use super::{common::MAX_CREDENTIAL_COUNT, pin::Permission::CredentialManagement, FidoKeyHid};
 use crate::{
     ctaphid, pintoken::PinToken, public_key_credential_descriptor::PublicKeyCredentialDescriptor,
@@ -139,7 +139,7 @@ impl FidoKeyHid {
             println!("response(cbor) = {}", util::to_hex_str(&response_cbor));
         }
 
-        credential_management_response::parse_cbor(&response_cbor)
+        credential_management_response::parse_cbor(&response_cbor, self.enable_log)
     }
 }
 

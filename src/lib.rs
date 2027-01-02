@@ -5,9 +5,6 @@
 
 */
 
-// The library itself uses the internal APIs that are deprecated until 4.0.0.
-#![allow(deprecated)]
-
 pub mod auth_data;
 mod crypto;
 mod ctapdef;
@@ -29,9 +26,10 @@ pub mod public_key_credential_rp_entity;
 pub mod public_key_credential_user_entity;
 #[cfg(test)]
 mod quiet_tests;
+mod reply_log;
 pub mod str_buf;
 pub mod util;
-pub mod util_ciborium;
+mod util_ciborium;
 pub mod verifier;
 #[cfg(test)]
 mod wipe_tests;

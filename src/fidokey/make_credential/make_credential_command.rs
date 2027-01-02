@@ -1,4 +1,4 @@
-use super::make_credential_params::{CredentialSupportedKeyType, Extension};
+use super::make_credential_params::{CredentialSupportedKeyType, Extension, DEFAULT_KEY_TYPES};
 use crate::ctapdef;
 use crate::fidokey::common;
 use crate::util;
@@ -7,7 +7,6 @@ use anyhow::Result;
 use ciborium::value::Value;
 
 #[derive(Debug, Default)]
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub struct Params {
     pub rp_id: String,
     pub rp_name: String,
@@ -24,19 +23,17 @@ pub struct Params {
 }
 
 impl Params {
-    #[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
     pub fn new(rp_id: &str, challenge: Vec<u8>, user_id: Vec<u8>) -> Self {
         Self {
             rp_id: rp_id.to_string(),
             user_id,
             client_data_hash: util::create_clientdata_hash(challenge),
-            key_types: vec![CredentialSupportedKeyType::Ecdsa256],
+            key_types: DEFAULT_KEY_TYPES.to_vec(),
             ..Default::default()
         }
     }
 }
 
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
 pub fn create_payload(
     params: Params,
     extensions: Option<&Vec<Extension>>,

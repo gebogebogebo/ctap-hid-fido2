@@ -146,6 +146,11 @@ fn reply(encrypted: &[u8], rest: Vec<(Value, Value)>) -> Vec<u8> {
     cbor(map)
 }
 
+/// Parses a reply and drops the shared secret, as at the end of a request.
+fn parse_and_drop(reply: &[u8], shared_secret: PinUvAuthSharedSecret) -> anyhow::Result<Assertion> {
+    parse_cbor(reply, Some(&shared_secret), false)
+}
+
 fn outputs(assertion: &Assertion) -> Vec<u8> {
     match &assertion.extensions[..] {
         [Extension::HmacSecret(Some(one))] => one.to_vec(),
@@ -199,7 +204,7 @@ fn test_reply_leaves_no_secret_behind() {
             let reply = reply(&encrypted, vec![]);
             // SAFETY: the parser and the assertion hold bytes copied from initialized buffers.
             let (assertion, freed) =
-                unsafe { freed_by(|| parse_cbor(&reply, Some(shared_secret)).unwrap()) };
+                unsafe { freed_by(|| parse_and_drop(&reply, shared_secret).unwrap()) };
             assert_eq!(outputs(&assertion), output);
             for bytes in [&output, &secret, &encrypted] {
                 assert!(!holds(&freed, bytes));
@@ -220,6 +225,24 @@ fn test_reply_leaves_no_secret_behind() {
     }
 }
 
+/// Every assertion of a request has its own output, encrypted with the same secret.
+#[test]
+fn test_every_assertion_has_its_output() {
+    for len in [32, 64] {
+        for (shared_secret, _) in shared_secrets() {
+            let expected = [pattern(0x10, len), pattern(0x50, len), pattern(0x90, len)];
+            let mut replies = expected.iter().map(|output| {
+                let encrypted = shared_secret.encrypt(output).unwrap();
+                reply(&encrypted, vec![(5.to_value(), 3.to_value())])
+            });
+            let mut next = || parse_cbor(&replies.next().unwrap(), Some(&shared_secret), false);
+            let first = next().unwrap();
+            let assertions = collect_assertions(first, 0, next).unwrap();
+            assert_eq!(assertions.iter().map(outputs).collect::<Vec<_>>(), expected);
+        }
+    }
+}
+
 /// A reply refused after its output was decrypted.
 #[test]
 fn test_refused_reply_leaves_no_secret_behind() {
@@ -230,7 +253,7 @@ fn test_refused_reply_leaves_no_secret_behind() {
         let reply = reply(&encrypted, not_bytes);
         // SAFETY: the parser and the assertion hold bytes copied from initialized buffers.
         let (result, freed) =
-            unsafe { freed_by(|| parse_cbor(&reply, Some(shared_secret)).is_err()) };
+            unsafe { freed_by(|| parse_and_drop(&reply, shared_secret).is_err()) };
         assert!(result);
         for bytes in [&output, &secret, &encrypted] {
             assert!(!holds(&freed, bytes));
@@ -475,7 +498,8 @@ fn test_make_credential_wipes_large_blob_key() {
         }
         let reply = cbor(map);
         // SAFETY: the parser and the attestation hold bytes copied from `reply`.
-        let (result, freed) = unsafe { freed_by(|| make_credential_response::parse_cbor(&reply)) };
+        let (result, freed) =
+            unsafe { freed_by(|| make_credential_response::parse_cbor(&reply, false)) };
         assert!(!holds(&freed, &key));
         assert_eq!(result.is_err(), refused);
         let Ok(mut attestation) = result else {
@@ -540,10 +564,10 @@ fn test_credential_management_wipes_large_blob_key() {
         // SAFETY: the parser and the credentials hold bytes copied from the replies.
         let (credentials, freed) = unsafe {
             freed_by(|| {
-                let first = credential_management_response::parse_cbor(&first).unwrap();
+                let first = credential_management_response::parse_cbor(&first, false).unwrap();
                 collect_credentials(first, || {
                     let reply = later.next().ok_or_else(|| anyhow::anyhow!("read error"))?;
-                    credential_management_response::parse_cbor(reply)
+                    credential_management_response::parse_cbor(reply, false)
                 })
                 .ok()
             })

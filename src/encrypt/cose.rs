@@ -66,6 +66,7 @@ impl CoseKey {
                             // Table 22: Elliptic Curves
                             // -1: Curves
                             //      1: P-256(EC2) <- ES256(-7)
+                            //      2: P-384(EC2) <- ES384(-35)
                             //      6: Ed25519(OKP) <- EdDSA(-8)
                             let int_val: i64 = util_ciborium::cbor_value_to_num(val)?;
                             cose.parameters.insert(-1, int_val.to_value());
@@ -85,6 +86,13 @@ impl CoseKey {
         }
 
         Ok(cose)
+    }
+
+    /// The COSE elliptic curve identifier.
+    pub fn curve(&self) -> Option<i64> {
+        self.parameters
+            .get(&-1)
+            .and_then(|val| util_ciborium::integer_to_i64(val).ok())
     }
 
     // TODO rename
@@ -122,7 +130,7 @@ impl CoseKey {
 
             pub_key
         } else if self.key_type == 2 {
-            // case of Ecdsa256
+            // case of Ecdsa256, Ecdsa384
             // kty == 2: EC2 → need x&y
 
             // tag:0x04(OCTET STRING)

@@ -1,6 +1,6 @@
-pub mod large_blobs_command;
+pub(crate) mod large_blobs_command;
 pub mod large_blobs_params;
-pub mod large_blobs_response;
+pub(crate) mod large_blobs_response;
 use super::FidoKeyHid;
 use crate::ctaphid;
 use anyhow::{anyhow, Result};
@@ -30,7 +30,10 @@ impl FidoKeyHid {
             limit,
             |offset, count| {
                 let payload = large_blobs_command::create_payload_get(offset, count)?;
-                large_blobs_response::parse_cbor(&ctaphid::ctaphid_cbor(self, &payload)?)
+                large_blobs_response::parse_cbor(
+                    &ctaphid::ctaphid_cbor(self, &payload)?,
+                    self.enable_log,
+                )
             },
         )?;
         LargeBlobData::from_serialized(&data)

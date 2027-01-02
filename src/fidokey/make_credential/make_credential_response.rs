@@ -2,6 +2,7 @@ use super::make_credential_params::{Attestation, Extension};
 use super::CredentialProtectionPolicy;
 use crate::auth_data::{take, take_array, Flags};
 use crate::public_key::PublicKey;
+use crate::reply_log;
 use crate::util_ciborium;
 use anyhow::Result;
 use ciborium::value::Value;
@@ -25,7 +26,11 @@ fn parse_cbor_att_stmt(obj: &Value, att: &mut Attestation) -> Result<()> {
     Ok(())
 }
 
-fn parse_cbor_authdata(authdata: &[u8], attestation: &mut Attestation) -> Result<()> {
+fn parse_cbor_authdata(
+    authdata: &[u8],
+    attestation: &mut Attestation,
+    enable_log: bool,
+) -> Result<()> {
     // copy
     attestation.auth_data = authdata.to_vec();
 
@@ -87,6 +92,8 @@ fn parse_cbor_authdata(authdata: &[u8], attestation: &mut Attestation) -> Result
                     attestation
                         .extensions
                         .push(Extension::CredBlob((None, Some(v))));
+                } else {
+                    reply_log::unknown_extension(enable_log, "makeCredential", &member);
                 }
             }
         }
@@ -95,8 +102,7 @@ fn parse_cbor_authdata(authdata: &[u8], attestation: &mut Attestation) -> Result
     Ok(())
 }
 
-#[deprecated(since = "3.8.0", note = "Internal API. It will be private in 4.0.0.")]
-pub fn parse_cbor(bytes: &[u8]) -> Result<Attestation> {
+pub fn parse_cbor(bytes: &[u8], enable_log: bool) -> Result<Attestation> {
     // Wiped if a later field of the reply is refused.
     let mut attestation = Zeroizing::new(Attestation::default());
     let maps = util_ciborium::WipedMap::parse(bytes)?;
@@ -107,6 +113,7 @@ pub fn parse_cbor(bytes: &[u8]) -> Result<Attestation> {
                 0x02 => parse_cbor_authdata(
                     &util_ciborium::cbor_value_to_vec_u8(val)?,
                     &mut attestation,
+                    enable_log,
                 )?,
                 0x03 => parse_cbor_att_stmt(val, &mut attestation)?,
                 0x05 => {
@@ -115,7 +122,7 @@ pub fn parse_cbor(bytes: &[u8]) -> Result<Attestation> {
                         .extensions
                         .push(Extension::LargeBlobKey((None, Some(lbk))));
                 }
-                _ => {}
+                member => reply_log::unknown_member(enable_log, "makeCredential", member),
             }
         }
     }
@@ -131,7 +138,7 @@ mod tests {
         let mut reply = Vec::new();
         let map = vec![(2.to_value(), auth_data.to_vec().to_value())];
         ciborium::ser::into_writer(&map.to_value(), &mut reply)?;
-        parse_cbor(&reply)
+        parse_cbor(&reply, false)
     }
 
     /// rpIdHash(32) flags(1) signCount(4) aaguid(16) credentialIdLength(2)

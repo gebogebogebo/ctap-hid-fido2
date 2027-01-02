@@ -1,6 +1,6 @@
-pub mod make_credential_command;
+pub(crate) mod make_credential_command;
 pub mod make_credential_params;
-pub mod make_credential_response;
+pub(crate) mod make_credential_response;
 use super::{
     credential_management::credential_management_params::CredentialProtectionPolicy, FidoKeyHid,
 };
@@ -31,11 +31,10 @@ impl FidoKeyHid {
             params.option_uv = args.uv;
 
             params.exclude_list = args.exclude_list.to_vec();
-            params.key_types = if args.key_types.is_empty() {
-                vec![CredentialSupportedKeyType::Ecdsa256]
-            } else {
-                args.key_types.clone()
-            };
+            // Otherwise the default of Params is used.
+            if !args.key_types.is_empty() {
+                params.key_types = args.key_types.clone();
+            }
 
             if let Some(rkp) = &args.user_entity {
                 params.user_name = rkp.name.to_string();
@@ -55,7 +54,7 @@ impl FidoKeyHid {
         // send & response
         let response_cbor = ctaphid::ctaphid_cbor(self, &send_payload)?;
 
-        let att = make_credential_response::parse_cbor(&response_cbor)?;
+        let att = make_credential_response::parse_cbor(&response_cbor, self.enable_log)?;
         Ok(att)
     }
 
@@ -161,6 +160,7 @@ mod tests {
                 crate::util::to_hex_str(&params.client_data_hash)
             );
 
+            params.key_types = vec![CredentialSupportedKeyType::Ecdsa256];
             params.pin_auth = pin_auth.to_vec();
 
             make_credential_command::create_payload(params, None, 1).unwrap()
@@ -174,5 +174,16 @@ mod tests {
 
         let command = hex::encode(send_payload).to_uppercase();
         assert_eq!(command, check);
+    }
+
+    #[test]
+    fn test_default_key_types_are_es384_then_es256() {
+        let params = make_credential_command::Params::new("test.com", vec![], vec![]);
+        let payload = make_credential_command::create_payload(params, None, 1).unwrap();
+
+        // 0x04: [{"alg": -35, "type": "public-key"}, {"alg": -7, "type": "public-key"}]
+        let check = "0482a263616c673822647479706\
+                     56a7075626c69632d6b6579a263616c672664747970656a7075626c69632d6b6579";
+        assert!(hex::encode(payload).contains(check));
     }
 }
