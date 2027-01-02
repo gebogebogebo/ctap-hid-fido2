@@ -160,7 +160,7 @@ fn main() -> Result<()> {
                 "-35",
             ),
         ] {
-            with_key_type(&device, "test-rk-key-type.com", pin, key_type, created, alg)
+            with_key_type(&device, "test-rk.com", pin, key_type, created, alg)
                 .unwrap_or_else(|err| print_error_with_count(&format!("Error => {}\n", err), true));
         }
 
@@ -270,10 +270,10 @@ fn with_key_type(
 
     print_step("- Register");
     let challenge = verifier::create_challenge();
-    // The user is the same for every key type, so each credential overwrites the previous one
-    // and only one stays in the authenticator.
+    // The RP and the user are the same as in discoverable_credentials, so each credential
+    // overwrites the previous one. No new slot is needed, even if the key storage is full.
     let user_entity =
-        PublicKeyCredentialUserEntity::new(Some(b"7777"), Some("key type"), Some("KEY TYPE"));
+        PublicKeyCredentialUserEntity::new(Some(b"1111"), Some("gebo"), Some("GEBO GEBO"));
 
     let make_credential_args = MakeCredentialArgsBuilder::new(rpid, &challenge)
         .pin(pin)
